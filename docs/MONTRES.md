@@ -47,3 +47,20 @@ node scripts/sim-watch.ts 127.0.0.1 9030 8800000015 sos
 ## 5. Pas encore fait
 
 Affichage des montres dans l'interface (liste, carte), enrôlement par écran : pour l'instant API seulement.
+
+## 6. Relais par VPS (la box est derrière le CGNAT de l'opérateur)
+
+Constat du 20/10/2026 : l'adresse WAN de la box est privée (10.179.170.13) : aucune redirection de port ne peut marcher.
+Solution : la montre vise le VPS `alliance` (147.93.44.169, port 9030) ; ce PC ouvre un tunnel SSH SORTANT vers lui.
+
+```
+montre --4G--> VPS 147.93.44.169:9030 ==tunnel SSH== ce PC 127.0.0.1:9030 (PSIM)
+```
+
+- **VPS** (une fois, avec sudo) : `scripts/vps-watch-setup.sh` crée le compte `psimwatch` (sans shell, une clé, seule la redirection du
+  port 9030 permise) dans un fichier `sshd_config.d/50-psim-watch.conf` et ouvre 9030/tcp dans ufw. Le durcissement général de sshd
+  (`AllowTcpForwarding no`) n'est pas modifié. Retrait indiqué à la fin du script.
+- **PC** : `scripts/watch-tunnel.ps1 -Action Install` (PowerShell administrateur, une fois) : tâche « PSIM-montres-tunnel » au
+  démarrage, relance du tunnel s'il tombe. Clé : `secrets/watch-tunnel` (jamais versionnée). Journal : `data-prod/watch-tunnel.log`.
+- **SMS à la montre** : `pw,123456,ip,147.93.44.169,9030#`.
+- Le tunnel est en clair côté montre (le protocole de la montre n'a pas de chiffrement) : seul l'IMEI identifie la montre.
