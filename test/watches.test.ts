@@ -74,6 +74,15 @@ describe('montres : enrolement et reception', () => {
     const h = setup();
     assert.equal(h.watches.handle(f('LK,0,0,50')), null);
   });
+  it('montre inconnue : listee pour l enrolement, retiree une fois enrolee', () => {
+    const h = setup();
+    h.watches.handle(f('LK,0,0,50'));
+    h.watches.handle(f('LK,0,0,50'));
+    assert.equal(h.watches.unknown().length, 1);
+    assert.equal(h.watches.unknown()[0].frames, 2);
+    h.watches.enrol('admin', { imei: IMEI, label: 'M', username: 'moussa' });
+    assert.equal(h.watches.unknown().length, 0);
+  });
   it('enrolement : IMEI, agent connu, pas de doublon', () => {
     const h = setup();
     assert.throws(() => h.watches.enrol('admin', { imei: '12', label: 'x', username: 'moussa' }), (e) => e instanceof PsimError && e.status === 400);

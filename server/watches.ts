@@ -130,6 +130,16 @@ export interface WatchView {
   lastSosAt: number | null;
 }
 
+/** Montre non enrolee qui s'est annoncee (aide a l'enrolement : l'IMEI se lit ici plutot que sur la montre). */
+export interface SeenWatch {
+  imei: string;
+  firstAt: number;
+  lastAt: number;
+  frames: number;
+  /** Debut de la derniere trame recue (cmd et premiers champs). */
+  sample: string;
+}
+
 export interface WatchesDeps {
   db: DatabaseSync;
   engine: Pick<Engine, 'audit'>;
@@ -156,11 +166,36 @@ CREATE TABLE IF NOT EXISTS agent_watch (
 
 type Row = Record<string, unknown>;
 
+const MAX_SEEN = 30;
+const SEEN_TTL_MS = 24 * 3_600_000;
+const SAMPLE_LEN = 120;
+
 export function createWatches(deps: WatchesDeps) {
   const { db, engine, agents } = deps;
   const now = deps.now ?? Date.now;
   db.exec(WATCH_SCHEMA);
   const audit = (actor: string, action: string, details?: string) => engine.audit(actor, action, details ? { details } : undefined);
+  const seen = new Map<string, SeenWatch>();
+
+  function noteUnknown(f: Frame): void {
+    const t = now();
+    for (const [k, v] of seen) if (t - v.lastAt > SEEN_TTL_MS) seen.delete(k);
+    const known = seen.get(f.imei);
+    if (known) {
+      known.lastAt = t;
+      known.frames += 1;
+      known.sample = f.content.slice(0, SAMPLE_LEN);
+      return;
+    }
+    if (seen.size >= MAX_SEEN) return;
+    seen.set(f.imei, { imei: f.imei, firstAt: t, lastAt: t, frames: 1, sample: f.content.slice(0, SAMPLE_LEN) });
+    console.warn(`[watches] montre non enrolee vue : IMEI ${f.imei} (${f.content.slice(0, 30)})`);
+  }
+
+  const unknown = (): SeenWatch[] => {
+    const t = now();
+    return [...seen.values()].filter((v) => t - v.lastAt <= SEEN_TTL_MS).sort((a, b) => b.lastAt - a.lastAt);
+  };
 
   function view(r: Row): WatchView {
     const seen = r.last_seen_at as number | null;
@@ -190,6 +225,7 @@ export function createWatches(deps: WatchesDeps) {
     if (db.prepare('SELECT 1 AS x FROM agent_watch WHERE imei = ?').get(imei)) throw new PsimError(409, 'Cette montre est deja enrolee');
     if ((db.prepare('SELECT COUNT(*) AS n FROM agent_watch').get() as { n: number }).n >= MAX_WATCHES) throw new PsimError(409, `${MAX_WATCHES} montres au plus`);
     db.prepare('INSERT INTO agent_watch (imei, label, username, created_at, created_by) VALUES (?, ?, ?, ?, ?)').run(imei, label, b.username, now(), actor);
+    seen.delete(imei);
     audit(actor, 'agent_watch_created', `montre « ${label} » (agent ${b.username})`);
     return view(db.prepare('SELECT * FROM agent_watch WHERE imei = ?').get(imei) as Row);
   }
@@ -204,7 +240,10 @@ export function createWatches(deps: WatchesDeps) {
   /** Traite une trame d'une montre enrolee ; rend la reponse a renvoyer (ou null). */
   function handle(f: Frame): string | null {
     const row = db.prepare('SELECT * FROM agent_watch WHERE imei = ?').get(f.imei) as Row | undefined;
-    if (!row) return null;
+    if (!row) {
+      noteUnknown(f);
+      return null;
+    }
     const t = now();
     const cmd = f.content.split(',', 1)[0];
     const heard = () => db.prepare('UPDATE agent_watch SET last_seen_at = ? WHERE imei = ?').run(t, f.imei);
@@ -224,6 +263,8 @@ export function createWatches(deps: WatchesDeps) {
       if (loc.battery !== null) db.prepare('UPDATE agent_watch SET battery = ? WHERE imei = ?').run(loc.battery, f.imei);
     }
     if (cmd === 'AL') {
+      // Trame brute des alarmes : sert a confirmer le format reel de la montre (docs/MONTRES.md § 4).
+      console.log(`[watches] alarme ${row.label as string} : ${f.content.slice(0, 200)}`);
       const status = loc?.status ?? 0;
       const last = row.last_sos_at as number | null;
       if (isSosStatus(status) && (last === null || t - last >= SOS_DEDUP_MS)) {
@@ -281,6 +322,7 @@ export function createWatches(deps: WatchesDeps) {
   function mount(app: Express, ctx: MountContext): void {
     const small = ctx.json('4kb');
     app.get('/api/watches', ctx.staff, (_req, res) => void res.set('Cache-Control', 'no-store').json(list()));
+    app.get('/api/watches/unknown', ctx.adminOnly, (_req, res) => void res.set('Cache-Control', 'no-store').json(unknown()));
     app.post('/api/watches', ctx.adminOnly, small, (req: Request, res) => void res.status(201).json(enrol(ctx.actorOf(req), req.body)));
     app.delete('/api/watches/:imei', ctx.adminOnly, (req, res) => {
       remove(ctx.actorOf(req), String(req.params.imei));
@@ -288,7 +330,7 @@ export function createWatches(deps: WatchesDeps) {
     });
   }
 
-  return { list, enrol, remove, handle, listen, mount };
+  return { list, unknown, enrol, remove, handle, listen, mount };
 }
 
 export type Watches = ReturnType<typeof createWatches>;
