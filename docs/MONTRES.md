@@ -44,9 +44,9 @@ node scripts/sim-watch.ts 127.0.0.1 9030 8800000015 sos
    `[watches]`) et corriger `STATUS_SOS` dans `server/watches.ts`.
 5. Le PSIM doit être joignable depuis Internet (IP publique ou redirection de port) : la montre passe par le réseau mobile, pas par le Wi‑Fi du site.
 
-## 5. Pas encore fait
+## 5. Ecran
 
-Affichage des montres dans l'interface (liste, carte), enrôlement par écran : pour l'instant API seulement.
+Rondes, onglet **Montres** (web/watches-admin.js) : liste (en ligne, batterie, dernier point avec lien OpenStreetMap, dernier SOS), montres detectees non enrolees avec bouton « Enroler », retrait. Operateur : lecture seule. Seul le dernier point est conserve, pas d'historique.
 
 ## 6. Relais par VPS (la box est derrière le CGNAT de l'opérateur)
 

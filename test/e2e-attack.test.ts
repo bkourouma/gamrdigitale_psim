@@ -89,7 +89,7 @@ function declaredRoutes(): Route[] {
     // `staff` (operateur ou administrateur) = tout utilisateur d'exploitation ; `requireAgent` / `requirePhone` : application des
     // agents (telephone appaire + session d'agent), ni session d'exploitation ni route publique.
     const g = m[3];
-    const guard: Route['guard'] = g === 'anyUser' || g === 'adminOnly' ? g : g === 'staff' || g === 'ctx.staff' ? 'anyUser' : g === 'requireAgent' || g === 'agents.requireAgent' || g === 'requirePhone' ? 'agent' : 'none';
+    const guard: Route['guard'] = g === 'anyUser' ? g : g === 'adminOnly' || g === 'ctx.adminOnly' ? 'adminOnly' : g === 'staff' || g === 'ctx.staff' ? 'anyUser' : g === 'requireAgent' || g === 'agents.requireAgent' || g === 'requirePhone' ? 'agent' : 'none';
     out.push({ method: m[1].toUpperCase(), path: m[2], guard });
   }
   return out;
