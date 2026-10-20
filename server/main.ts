@@ -65,6 +65,7 @@ import type { PsimEvent } from './types.ts';
 import { createUsersService } from './users.ts';
 import { createAgents, isVirtualDetector } from './agents.ts';
 import { createPatrols } from './patrols.ts';
+import { createWatches } from './watches.ts';
 import { createVideoService } from './video.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -596,6 +597,11 @@ const agents = createAgents({
   liveStream: (cameraId, res) => video.attachViewer(cameraId, res),
 });
 const patrols = createPatrols({ db, engine, agents, dataDir });
+const watches = createWatches({ db, engine, agents });
+const watchServer = config.watchPort > 0 ? await watches.listen(config.watchPort, config.watchHost).catch((err: Error) => {
+  console.error(`[psim] ecoute des montres impossible sur le port ${config.watchPort} : ${err.message}`);
+  return null;
+}) : null;
 virtualDetector = (id) => isVirtualDetector(db, id);
 
 const app = createApp({
@@ -651,6 +657,7 @@ const app = createApp({
   }),
   agents,
   patrols,
+  watches,
   publicUrl: notify.publicUrl,
 });
 
@@ -757,6 +764,7 @@ server.listen(config.port, config.host, () => {
   console.log(`[psim] PSIM ${version}${config.production ? ' (production)' : ''}`);
   console.log(`[psim] interface  : ${scheme}://${config.host}:${config.port}`);
   console.log(`[psim] broker MQTT: ${mqttTlsFiles ? 'mqtts' : 'mqtt'}://${config.mqttHost}:${config.mqttPort}  (topic psim/detectors/<id>/state)`);
+  if (watchServer) console.log(`[psim] montres    : tcp://${config.watchHost}:${config.watchPort}`);
   console.log(`[psim] sante      : ${scheme}://${config.host}:${config.port}/healthz`);
   // Port occupe ou interdit (80 !) : on le dit, mais le PSIM de securite ne s'arrete pas pour une simple redirection.
   redirect?.on('error', (err: NodeJS.ErrnoException) => console.error(`[psim] redirection HTTP -> HTTPS impossible sur le port ${config.httpRedirectPort} (${err.code ?? err.message}) : l'interface HTTPS fonctionne quand meme`));
@@ -836,6 +844,7 @@ async function shutdown() {
   wss.close();
   server.close();
   redirect?.close();
+  watchServer?.close();
   await broker.close();
   continuity.markClean(); // arret volontaire : le prochain demarrage ne parlera pas de plantage
   db.close();

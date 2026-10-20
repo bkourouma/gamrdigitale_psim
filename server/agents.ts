@@ -121,6 +121,12 @@ CREATE TABLE IF NOT EXISTS agent_sos (
 );
 `;
 
+/** SOS venu d'une montre connectee (voir watches.ts) : libelle de la montre et dernier point GPS connu. */
+export interface WatchSource {
+  label: string;
+  gps: { lat: number; lon: number; at: number } | null;
+}
+
 export type ShiftEndReason = 'agent' | 'timeout' | 'revoked' | 'admin';
 
 export interface AgentAdminView {
@@ -853,7 +859,7 @@ export function createAgents(deps: AgentsDeps) {
    * secours du telephone. L'evenement garde l'HEURE DU SERVEUR ; un ecart avec l'horloge du telephone est note dans le detail.
    * `viaLogin` : l'agent vient du dernier login (la session est terminee), pas d'une session ouverte.
    */
-  function sos(username: string | null, phoneId: number, input: unknown, viaLogin = false): { incidentId: number } {
+  function sos(username: string | null, phoneId: number, input: unknown, viaLogin = false, watch?: WatchSource): { incidentId: number } {
     const body = (typeof input === 'object' && input !== null && !Array.isArray(input) ? input : {}) as Record<string, unknown>;
     const clientId = body.clientId;
     if (typeof clientId !== 'string' || clientId.length < 8 || !MSG_ID_PATTERN.test(clientId)) {
@@ -880,8 +886,9 @@ export function createAgents(deps: AgentsDeps) {
       relocateDetector(username, position);
       const minutes = position ? Math.floor((t - position.at) / MIN) : 0;
       where = position ? `dernier point ${position.name}, ${minutes < 1 ? "il y a moins d'1 min" : `il y a ${minutes} min`}` : 'position inconnue';
-      who = `Agent ${profile.display_name as string}`;
+      who = `Agent ${profile.display_name as string}${watch ? ` (montre ${watch.label})` : ''}`;
       if (viaLogin) where += ', session terminee';
+      if (watch?.gps) where += `, GPS ${watch.gps.lat.toFixed(5)},${watch.gps.lon.toFixed(5)} (il y a ${Math.max(0, Math.floor((t - watch.gps.at) / MIN))} min)`;
     } else {
       id = ensurePhoneDetector(phoneId, phoneRow(phoneId).label as string);
       who = `Telephone ${phoneRow(phoneId).label as string}`;
@@ -900,7 +907,7 @@ export function createAgents(deps: AgentsDeps) {
     if (incidentId === null) throw new PsimError(503, 'SOS non enregistre : nouvel essai necessaire'); // rien n'est memorise : le telephone recommence
     const sender = username ?? `phone-${phoneId}`;
     db.prepare('INSERT INTO agent_sos (client_id, username, incident_id, phone_at, server_at) VALUES (?, ?, ?, ?, ?)').run(clientId, sender, incidentId, Math.round(phoneAt ?? t), t);
-    audit(username ?? 'systeme', 'sos_sent', { incidentId, deviceId: id, details: `telephone n°${phoneId}${username === null ? ', agent non identifie' : viaLogin ? ', session terminee' : ''}${discreet ? ', mode discret' : ''}` });
+    audit(username ?? 'systeme', 'sos_sent', { incidentId, deviceId: id, details: `${watch ? `montre « ${watch.label} »` : `telephone n°${phoneId}`}${username === null ? ', agent non identifie' : viaLogin ? ', session terminee' : ''}${discreet ? ', mode discret' : ''}` });
     return { incidentId };
   }
 

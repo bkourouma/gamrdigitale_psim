@@ -170,6 +170,9 @@ export const config = {
   // Accord explicite pour un broker ouvert au reseau SANS TLS (reseau dedie aux detecteurs) : sans lui, la production refuse.
   mqttAllowPlaintext: env.PSIM_MQTT_ALLOW_PLAINTEXT === '1',
   mqttTls: { cert: env.PSIM_MQTT_TLS_CERT ?? '', key: env.PSIM_MQTT_TLS_KEY ?? '' },
+  // Montres connectees des agents (TCP, voir docs/MONTRES.md) : 0 = desactive. Port a ouvrir aux seules montres (pare-feu / APN prive).
+  watchPort: num('PSIM_WATCH_PORT', 0, 0, 65535),
+  watchHost: env.PSIM_WATCH_HOST ?? '0.0.0.0',
   // HTTPS integre (PEM). Sans certificat : HTTP. `httpRedirectPort` : port HTTP qui redirige vers HTTPS (0 = aucun).
   tls: { cert: env.PSIM_TLS_CERT ?? '', key: env.PSIM_TLS_KEY ?? '' },
   httpRedirectPort: num('PSIM_HTTP_REDIRECT_PORT', 0, 0, 65535),

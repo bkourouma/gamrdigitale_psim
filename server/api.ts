@@ -56,6 +56,7 @@ import type { VideoService } from './video.ts';
 import type { MountContext, Role } from './types.ts';
 import type { Agents } from './agents.ts';
 import type { Patrols } from './patrols.ts';
+import type { Watches } from './watches.ts';
 
 export const SESSION_COOKIE = 'psim_session';
 
@@ -113,6 +114,8 @@ export interface ApiDeps {
   /** Application des agents (telephones, comptes, service, alarmes, SOS) et rondes (points, circuits, scans, main courante). */
   agents?: Agents;
   patrols?: Patrols;
+  /** Montres connectees des agents (routes /api/watches, voir watches.ts). */
+  watches?: Watches;
   /** Adresse publique du PSIM (PSIM_PUBLIC_URL) : base des URL d'appairage et d'etiquettes ; sinon celle de la requete. */
   publicUrl?: string;
 }
@@ -1127,6 +1130,7 @@ export function createApp(deps: ApiDeps) {
     };
     deps.agents?.mount(app, ctx);
     deps.patrols?.mount(app, ctx);
+    deps.watches?.mount(app, ctx);
     if (deps.patrols) mountPatrolReport(app, { reports: deps.reports, report: createPatrolReport({ db }), staff: ctx.staff, audit: (actor, action, ref) => engine.audit(actor, action, ref), actorOf });
   }
 
