@@ -1,7 +1,7 @@
 /**
  * Écran « Rondes » : points de contrôle, circuits et journal des rondes (administrateur), journal et main courante
- * (opérateur). Les rubriques « Agents » et « Téléphones » sont remplies par agents-admin.js ; cet écran n'en possède que
- * les onglets.
+ * (opérateur). Les rubriques « Agents » et « Téléphones » sont remplies par agents-admin.js, la rubrique « Montres » par
+ * watches-admin.js ; cet écran n'en possède que les onglets.
  *
  * Rubriques :
  *  - Points de contrôle : placement sur le plan de l'étage (glisser, flèches), éditeur, ajout, liste, planche d'étiquettes
@@ -43,6 +43,7 @@ export const TABS = [
   { key: 'routes', label: 'Circuits', admin: true },
   { key: 'agents', label: 'Agents', admin: false }, // l'opérateur : liste, déverrouillage et fin de service (avenant 2)
   { key: 'phones', label: 'Téléphones', admin: true },
+  { key: 'watches', label: 'Montres', admin: false }, // l'opérateur : liste en lecture seule (position, batterie, dernier SOS)
   { key: 'journal', label: 'Journal', admin: false },
 ];
 export const PERIODS = [
@@ -445,9 +446,9 @@ export const zoneChoices = (zones, points) => uniq([...(Array.isArray(zones) ? z
 /**
  * Dépendances : api, h, icon, toast, dialogs, ui ({ field, setBusy, markInvalid, clearInvalid, copyButton, uid }), getMe,
  * getFloors() ([{ id, name, hasPlan, planVersion }]), getZones() (string[]), agents (agents-admin.js : loadAgents,
- * loadPhones, hide). Renvoie { show(), hide(), reset(), refresh() }.
+ * loadPhones, hide), watches (watches-admin.js : loadWatches, hide, reset). Renvoie { show(), hide(), reset(), refresh() }.
  */
-export function createPatrolsView({ api, h, icon, toast, dialogs, ui, getMe = () => null, getFloors = () => [], getZones = () => [], agents = null }) {
+export function createPatrolsView({ api, h, icon, toast, dialogs, ui, getMe = () => null, getFloors = () => [], getZones = () => [], agents = null, watches = null }) {
   const byId = (id) => document.getElementById(id);
   const els = { tabs: byId('pt-tabs'), panel: Object.fromEntries(TABS.map((t) => [t.key, byId(`pt-panel-${t.key}`)])) };
   const state = { role: null, tab: null, visible: false };
@@ -2519,6 +2520,7 @@ export function createPatrolsView({ api, h, icon, toast, dialogs, ui, getMe = ()
     if (!changed && !force) return;
     if (next === 'agents') agents?.loadAgents?.();
     else if (next === 'phones') agents?.loadPhones?.();
+    else if (next === 'watches') watches?.loadWatches?.();
     else modules[next]?.activate();
   }
 
@@ -2542,6 +2544,7 @@ export function createPatrolsView({ api, h, icon, toast, dialogs, ui, getMe = ()
   function reset() {
     hide();
     for (const m of Object.values(modules)) m.reset();
+    watches?.reset?.(); // liste, formulaire et réponses en vol : rien du compte précédent ne reste
     els.tabs?.replaceChildren();
     for (const t of TABS) if (els.panel[t.key]) els.panel[t.key].hidden = true;
     state.role = null;
@@ -2567,6 +2570,7 @@ export function createPatrolsView({ api, h, icon, toast, dialogs, ui, getMe = ()
     state.visible = false;
     for (const m of Object.values(modules)) m.hide();
     agents?.hide?.();
+    watches?.hide?.();
   }
 
   /** Appelé à chaque état reçu du serveur : les étages arrivent parfois après l'ouverture de l'écran. */

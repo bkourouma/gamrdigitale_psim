@@ -8,6 +8,7 @@
  */
 import { createAccountUi, createDialogs, field, setBusy, markInvalid, clearInvalid, copyButton, uid } from './account.js';
 import { createAgentsAdmin } from './agents-admin.js';
+import { createWatchesAdmin } from './watches-admin.js';
 import { createPatrolsView } from './patrols.js';
 import { createArmingView } from './arming.js';
 import { createThermometer, levelOf } from './gauge.js';
@@ -112,9 +113,10 @@ const rulesView = createRulesView({
 });
 // Titulaires, visiteurs, groupes, import et synchronisation du contrôle d'accès : l'écran lit tout lui-même, le rôle vient du compte.
 const holdersView = createHoldersView({ api, h, icon, toast, dialogs, getMe: () => S.me });
-// Rondes : points de contrôle, circuits, agents de terrain, téléphones et main courante (un seul écran, plusieurs onglets).
+// Rondes : points de contrôle, circuits, agents de terrain, téléphones, montres et main courante (un seul écran, plusieurs onglets).
 const ui = { field, setBusy, markInvalid, clearInvalid, copyButton, uid };
 const agentsAdmin = createAgentsAdmin({ api, h, icon, toast, dialogs, ui, getMe: () => S.me, getZones: knownZones });
+const watchesAdmin = createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe: () => S.me });
 const patrolsView = createPatrolsView({
   api,
   h,
@@ -126,6 +128,7 @@ const patrolsView = createPatrolsView({
   getFloors: () => S.floors,
   getZones: knownZones,
   agents: agentsAdmin,
+  watches: watchesAdmin,
 });
 initNotifications({ loadRecipients: () => usersAdmin.loadRecipients() });
 const riskView = createRiskView({ api, h, toast, getMe: () => S.me, dialogs });
@@ -206,7 +209,7 @@ const ROUTES = {
   rapports: { title: 'Rapports', sub: 'Rapports imprimables, exports et envoi automatique' },
   journal: { title: 'Journal', sub: 'Toutes les actions, des personnes et du système' },
   titulaires: { title: 'Titulaires', sub: 'Qui a un badge, quelles portes il ouvre, visiteurs et synchronisation des contrôleurs' },
-  rondes: { title: 'Rondes', sub: 'Points de contrôle, circuits, agents de terrain, téléphones et main courante' },
+  rondes: { title: 'Rondes', sub: 'Points de contrôle, circuits, agents de terrain, téléphones, montres et main courante' },
   equipements: { title: 'Équipements et plan', sub: 'Placer, régler et ajouter les détecteurs et les caméras', admin: true },
   notifications: { title: 'Personnes prévenues', sub: "Qui reçoit les alarmes hors de l'écran, et par quel canal", admin: true },
   regles: { title: 'Règles', sub: "Prévenir quand quelqu'un est vu par une caméra : où, quand et à quelle condition", admin: true },

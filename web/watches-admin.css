@@ -1,0 +1,29 @@
+/* =====================================================================================================================
+   Écran « Rondes », rubrique Montres (watches-admin.js). Elle réutilise les composants de agents-admin.css (`ag-stack`,
+   `ag-list`, `ag-table`, `ag-state`) et les jetons de base.css : rien de neuf en couleur, en police ni en forme.
+   ===================================================================================================================== */
+
+/* Cellule à deux lignes (valeur, puis précision ou lien). */
+.wa-cell { display: grid; justify-items: start; gap: var(--s1); min-width: 0; }
+.wa-table td { min-width: 0; }
+.wa-table td.adm-who, .wa-seen td.adm-who { min-width: 150px; }
+.wa-table .adm-who-sub, .wa-seen .adm-who-sub { overflow-wrap: anywhere; }
+.wa-table td > .pill, .wa-table .ag-state > .pill { white-space: normal; text-align: left; }
+
+/* Batterie : le chiffre garde sa largeur ; une batterie faible se dit aussi par un mot (pas par la seule couleur). */
+.wa-battery { font-variant-numeric: tabular-nums; font-weight: 600; }
+.wa-battery.is-low { color: var(--alarm-ink); }
+.wa-table .tag .icon { width: 14px; height: 14px; }
+
+/* Montre avec un SOS de moins d'une heure : la ligne se repère d'un coup d'œil. */
+.wa-table tr.wa-sos { background: var(--alarm-soft); }
+.wa-table tr.wa-sos:hover { background: var(--alarm-soft); }
+
+/* Liste des agents du formulaire : message d'état seulement quand il y a quelque chose à dire. */
+.wa-agent-note:empty { display: none; }
+.adm-form .wa-agent-note { margin: 0; }
+
+/* Cibles de 44 px au doigt : lien « Voir sur la carte » et boutons des cartes (36 px tant que c'est un tableau dense). */
+@media (max-width: 1400px) {
+  .wa-table a.btn, .wa-seen .btn { min-height: var(--control-h); }
+}

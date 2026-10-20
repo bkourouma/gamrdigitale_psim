@@ -91,7 +91,7 @@ describe('ecran « Rondes » : page et navigation', () => {
     const main = /<nav class="rail-nav"[\s\S]*?<div id="nav-admin"/.exec(html)?.[0] ?? '';
     assert.match(main, /href="#\/rondes" data-view="rondes"[\s\S]*?Rondes/, 'entree hors du groupe Administration (masque aux operateurs)');
     assert.match(html, /<section class="view view-rondes[^"]*" id="view-rondes"[^>]*hidden>/);
-    for (const key of ['points', 'routes', 'agents', 'phones', 'journal']) {
+    for (const key of ['points', 'routes', 'agents', 'phones', 'watches', 'journal']) {
       assert.match(html, new RegExp(`<section id="pt-panel-${key}" class="pt-panel" role="tabpanel" aria-labelledby="pt-tab-${key}"[^>]*hidden></section>`), `panneau ${key}`);
     }
     assert.match(html, /<link rel="stylesheet" href="patrols\.css">/);
@@ -103,8 +103,8 @@ describe('ecran « Rondes » : page et navigation', () => {
     const line = /^\s*rondes: \{[^\n]*\},$/m.exec(app)?.[0] ?? '';
     assert.ok(line, 'entree ROUTES rondes');
     assert.doesNotMatch(line, /admin: true/, 'un operateur lit le journal des rondes');
-    assert.deepEqual(patrols.tabsFor('operator').map((t) => t.key), ['agents', 'journal'], 'avenant 2 : le chef de poste a Agents (déverrouiller, terminer un service) et le journal');
-    assert.deepEqual(patrols.tabsFor('admin').map((t) => t.key), ['points', 'routes', 'agents', 'phones', 'journal']);
+    assert.deepEqual(patrols.tabsFor('operator').map((t) => t.key), ['agents', 'watches', 'journal'], 'avenant 2 : le chef de poste a Agents (déverrouiller, terminer un service), Montres (lecture seule) et le journal');
+    assert.deepEqual(patrols.tabsFor('admin').map((t) => t.key), ['points', 'routes', 'agents', 'phones', 'watches', 'journal']);
     assert.equal(patrols.defaultTab('operator'), 'journal');
     assert.equal(patrols.defaultTab('admin'), 'points');
     assert.equal(patrols.tabFromHash('#/rondes/agents', 'admin'), 'agents');
