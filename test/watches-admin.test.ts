@@ -34,8 +34,9 @@ interface Problem {
 interface Watch {
   imei: string;
   label: string;
-  username: string;
-  displayName: string;
+  username: string | null;
+  displayName: string | null;
+  assignedAt: number | null;
   online: boolean;
   lastSeenAt: number | null;
   battery: number | null;
@@ -57,7 +58,7 @@ interface Mod {
   watchLabelProblem: (v: unknown) => string | null;
   watchAgentProblem: (v: unknown, list?: string[] | null) => string | null;
   watchProblems: (form: unknown, opts?: { agents?: string[] | null }) => Problem[];
-  buildWatchPayload: (form: unknown) => { imei: string; label: string; username: string };
+  buildWatchPayload: (form: unknown) => { imei: string; label: string; username: string | null };
   serverProblemKey: (m: unknown) => string | null;
   serverMessage: (m: unknown) => string;
   sinceText: (ts: unknown, now?: number) => string;
@@ -74,6 +75,11 @@ interface Mod {
   sortWatches: (list: Watch[], now?: number) => Watch[];
   pendingSeen: (list: Seen[], enrolled?: Set<string>) => Seen[];
   agentChoiceLabel: (a: { username: string; displayName: string }) => string;
+  buildPatchPayload: (current: unknown, next: unknown) => Record<string, unknown> | null;
+  reassignMessage: (before: unknown, after: unknown, label: string) => string | null;
+  changeToast: (label: string, body: unknown, agentName?: string | null) => string;
+  assignmentInfo: (w: unknown, now?: number) => { key: string; name: string; since: string };
+  retireMessage: (w: unknown) => string;
   createWatchesAdmin: (deps: Record<string, unknown>) => { loadWatches: (o?: { background?: boolean }) => Promise<void>; hide: () => void; reset: () => void };
 }
 const W = (await import(pathToFileURL(join(WEB, 'watches-admin.js')).href)) as Mod;
@@ -123,9 +129,10 @@ describe('montres : nom, agent et formulaire', () => {
   it('nom : refuse caracteres de controle, separateurs de ligne et caracteres invisibles (bidi, largeur nulle)', () => {
     for (const bad of ['Mon\u0007tre', 'Mon\ntre', 'Mon\u2028tre', 'Mon\u202etre', 'Mon\u200btre', 'Mon\u0085tre']) assert.match(W.watchLabelProblem(bad) ?? '', /n’accepte pas/, JSON.stringify(bad));
   });
-  it('agent : obligatoire, et connu quand la liste l’est', () => {
-    assert.match(W.watchAgentProblem('') ?? '', /Choisissez l’agent/);
-    assert.match(W.watchAgentProblem(undefined) ?? '', /Choisissez l’agent/);
+  it('agent : facultatif, mais connu quand la liste l’est', () => {
+    assert.equal(W.watchAgentProblem(''), null, 'montre libre : pas d’agent');
+    assert.equal(W.watchAgentProblem(undefined), null);
+    assert.equal(W.watchAgentProblem('   ', ['moussa']), null);
     assert.equal(W.watchAgentProblem('moussa'), null);
     assert.equal(W.watchAgentProblem('moussa', ['moussa', 'awa']), null);
     assert.match(W.watchAgentProblem('inconnu', ['moussa']) ?? '', /n’existe pas/);
@@ -134,14 +141,17 @@ describe('montres : nom, agent et formulaire', () => {
   });
   it('formulaire : problemes dans l’ordre des champs, vide si tout est bon', () => {
     assert.deepEqual(W.watchProblems({ imei: '8800000015', label: 'Montre 1', username: 'moussa' }, { agents: ['moussa'] }), []);
-    assert.deepEqual(W.watchProblems({ imei: '', label: '', username: '' }).map((p) => p.key), ['imei', 'label', 'username']);
+    assert.deepEqual(W.watchProblems({ imei: '', label: '', username: '' }).map((p) => p.key), ['imei', 'label']);
+    assert.deepEqual(W.watchProblems({ imei: '8800000015', label: 'M', username: '' }, { agents: ['moussa'] }), [], 'sans agent : accepté');
+    assert.deepEqual(W.watchProblems({ imei: '8800000015', label: 'M', username: 'fantome' }, { agents: ['moussa'] }).map((p) => p.key), ['username']);
     assert.deepEqual(W.watchProblems({ imei: '12', label: 'ok', username: 'x' }).map((p) => p.key), ['imei']);
-    assert.deepEqual(W.watchProblems(null).map((p) => p.key), ['imei', 'label', 'username']);
-    assert.deepEqual(W.watchProblems('hostile').map((p) => p.key), ['imei', 'label', 'username']);
+    assert.deepEqual(W.watchProblems(null).map((p) => p.key), ['imei', 'label']);
+    assert.deepEqual(W.watchProblems('hostile').map((p) => p.key), ['imei', 'label']);
   });
   it('corps envoye : IMEI en chiffres, nom normalise et rogne, agent rogne', () => {
     assert.deepEqual(W.buildWatchPayload({ imei: ' 88 0000-0015 ', label: '  Montre 1  ', username: ' moussa ' }), { imei: '8800000015', label: 'Montre 1', username: 'moussa' });
-    assert.deepEqual(W.buildWatchPayload(null), { imei: '', label: '', username: '' });
+    assert.deepEqual(W.buildWatchPayload(null), { imei: '', label: '', username: null });
+    assert.equal(W.buildWatchPayload({ imei: '8800000015', label: 'M', username: '  ' }).username, null, 'montre libre : null');
   });
 });
 
@@ -155,6 +165,7 @@ describe('montres : messages du serveur remis en francais courant', () => {
       ['Cette montre est deja enrolee', /déjà enrôlée/, 'imei', 'Cette montre est deja enrolee'],
       ['200 montres au plus', /plus de 200 montres/, null, '${MAX_WATCHES} montres au plus'],
       ['Montre introuvable', /n’existe plus/, null, 'Montre introuvable'],
+      ['Rien a modifier', /Rien n’a changé/, null, 'Rien a modifier'],
     ];
     for (const [raw, expected, key, fragment] of cases) {
       assert.ok(server.includes(fragment), `message absent de server/watches.ts : ${fragment}`);
@@ -178,6 +189,7 @@ function realServer() {
   setSessionValidator(users.validateSession);
   const agents = createAgents({ db, engine, users, now: () => t, certPath: null, readSnapshot: () => null, liveStream: () => {} });
   agents.createAgent('admin', { username: 'moussa', displayName: 'Moussa Traore', pin: '90817', zones: [] });
+  agents.createAgent('admin', { username: 'awa', displayName: 'Awa Kone', pin: '73190', zones: [] });
   return createWatches({ db, engine, agents, now: () => t });
 }
 
@@ -202,7 +214,7 @@ describe('montres : le formulaire et le serveur sont d’accord', () => {
       { imei: uniqueImei(), label: 'Mon\u200btre', username: 'moussa' },
       { imei: uniqueImei(), label: 'Mon\u0007tre', username: 'moussa' },
       { imei: uniqueImei(), label: 'Montre', username: 'inconnu' },
-      { imei: uniqueImei(), label: 'Montre', username: '' },
+      { imei: uniqueImei(), label: 'Montre', username: '' }, // libre : acceptée des deux côtés
     ];
     for (const sample of samples) {
       const problems = W.watchProblems(sample, { agents: ['moussa'] });
@@ -244,6 +256,110 @@ describe('montres : le formulaire et le serveur sont d’accord', () => {
       assert.notEqual(W.serverMessage(m), m, `message non traduit : ${m}`);
       assert.notEqual(W.serverProblemKey(m), null, `champ non repere : ${m}`);
     }
+  });
+});
+
+describe('montres : affectation, le formulaire et le serveur sont d’accord', () => {
+  it('une montre libre est acceptée, puis affectée, changée, libérée et renommée avec les corps que le client construit', () => {
+    const server = realServer();
+    const created = server.enrol('admin', W.buildWatchPayload({ imei: '8800000015', label: 'Montre 1', username: '' }));
+    assert.equal(created.username, null);
+    assert.equal(created.displayName, null);
+    assert.equal(created.assignedAt, null);
+    const steps: { to: string; label: string; expectUser: string | null }[] = [
+      { to: 'moussa', label: 'Montre 1', expectUser: 'moussa' },
+      { to: 'awa', label: 'Montre 1', expectUser: 'awa' },
+      { to: 'awa', label: 'Montre renommée', expectUser: 'awa' },
+      { to: '', label: 'Montre renommée', expectUser: null },
+    ];
+    let current = created as unknown as Watch;
+    for (const step of steps) {
+      const body = W.buildPatchPayload(current, { label: step.label, username: step.to });
+      assert.ok(body, JSON.stringify(step));
+      const view = server.update('admin', current.imei, body) as unknown as Watch;
+      assert.equal(view.username, step.expectUser, JSON.stringify(step));
+      assert.equal(view.label, step.label);
+      assert.equal(view.assignedAt === null, step.expectUser === null, 'date d’affectation posée avec l’agent, effacée avec lui');
+      current = view;
+      assert.equal(W.buildPatchPayload(current, { label: step.label, username: step.to }), null, 'plus rien à changer : aucun appel');
+    }
+  });
+
+  it('les refus du serveur sont ceux que le client prévoit, et leurs messages sont traduits', () => {
+    const server = realServer();
+    server.enrol('admin', { imei: '8800000015', label: 'M', username: null });
+    assert.notEqual(W.watchAgentProblem('zz', ['moussa', 'awa']), null);
+    for (const [body, expected] of [[{ username: 'zz' }, /n’existe pas/], [{}, /Rien n’a changé/], [{ label: '' }, /1 à 60/]] as [Record<string, unknown>, RegExp][]) {
+      try {
+        server.update('admin', '8800000015', body);
+        assert.fail(JSON.stringify(body));
+      } catch (e) {
+        assert.ok(e instanceof PsimError && e.status === 400, JSON.stringify(body));
+        assert.match(W.serverMessage(e.message), expected);
+      }
+    }
+    try {
+      server.update('admin', '8800000099', { label: 'x' });
+      assert.fail('montre inconnue');
+    } catch (e) {
+      assert.ok(e instanceof PsimError && e.status === 404);
+      assert.match(W.serverMessage(e.message), /n’existe plus/);
+    }
+  });
+});
+
+describe('montres : affectation (textes et corps)', () => {
+  const assigned = { imei: '8800000015', label: 'Montre 1', username: 'moussa', displayName: 'Moussa Traore', assignedAt: NOW - 3 * HOUR };
+  it('assignmentInfo : affectée (avec la date) ou non affectée (ce n’est pas une anomalie)', () => {
+    const a = W.assignmentInfo(assigned, NOW);
+    assert.equal(a.key, 'assigned');
+    assert.equal(a.name, 'Moussa Traore');
+    assert.match(a.since, /^depuis (aujourd’hui|hier|le )/);
+    assert.deepEqual(W.assignmentInfo({ ...assigned, username: null, displayName: null, assignedAt: null }, NOW), { key: 'free', name: 'Non affectée', since: '' });
+    assert.equal(W.assignmentInfo({ ...assigned, displayName: null }, NOW).name, 'moussa');
+    assert.equal(W.assignmentInfo({ ...assigned, assignedAt: Number.NaN }, NOW).since, '');
+    assert.equal(W.assignmentInfo(null, NOW).key, 'free');
+    assert.equal(W.assignmentInfo({ username: '  ' }, NOW).key, 'free');
+  });
+  it('retireMessage : dit ce que coûte le retrait, avec ou sans agent', () => {
+    assert.match(W.retireMessage(assigned), /si Moussa Traore appuie sur le bouton SOS, personne ne sera prévenu/);
+    assert.match(W.retireMessage({ displayName: null, username: null }), /si quelqu’un appuie sur le bouton SOS de la montre, personne ne sera prévenu/);
+    assert.match(W.retireMessage(null), /personne ne sera prévenu/);
+  });
+  it('buildPatchPayload : seulement ce qui change ; null pour libérer ; rien = null', () => {
+    assert.deepEqual(W.buildPatchPayload(assigned, { label: 'Montre 1', username: 'awa' }), { username: 'awa' });
+    assert.deepEqual(W.buildPatchPayload(assigned, { label: 'Montre 1', username: '' }), { username: null });
+    assert.deepEqual(W.buildPatchPayload(assigned, { label: '  Nouveau  ', username: 'moussa' }), { label: 'Nouveau' });
+    assert.deepEqual(W.buildPatchPayload(assigned, { label: 'Nouveau', username: 'awa' }), { label: 'Nouveau', username: 'awa' });
+    assert.equal(W.buildPatchPayload(assigned, { label: ' Montre 1 ', username: ' moussa ' }), null);
+    assert.deepEqual(W.buildPatchPayload({ ...assigned, username: null }, { label: 'Montre 1', username: 'awa' }), { username: 'awa' });
+    assert.equal(W.buildPatchPayload({ ...assigned, username: null }, { label: 'Montre 1', username: '' }), null, 'libre reste libre');
+    assert.equal(W.buildPatchPayload({ label: 'e\u0301' }, { label: 'é', username: '' }), null, 'même nom une fois normalisé');
+    assert.equal(W.buildPatchPayload(null, null), null);
+  });
+  it('reassignMessage : confirme ce qui retire ou remplace un agent, pas une première affectation', () => {
+    assert.equal(W.reassignMessage(null, 'Awa Kone', 'M'), null);
+    assert.equal(W.reassignMessage(null, null, 'M'), null);
+    assert.equal(W.reassignMessage('Awa Kone', 'Awa Kone', 'M'), null);
+    assert.match(W.reassignMessage('Moussa Traore', 'Awa Kone', 'Montre 1') ?? '', /Le SOS et la position de la montre « Montre 1 » seront désormais attribués à Awa Kone, et plus à Moussa Traore/);
+    assert.match(W.reassignMessage('Moussa Traore', null, 'Montre 1') ?? '', /ne sera plus attribuée à Moussa Traore.*au nom de la montre seule, sans agent/);
+  });
+  it('changeToast : dit ce qui a été fait', () => {
+    assert.equal(W.changeToast('M', { username: 'awa' }, 'Awa Kone'), 'Montre « M » affectée à Awa Kone');
+    assert.equal(W.changeToast('M', { username: 'awa' }), 'Montre « M » affectée à awa');
+    assert.equal(W.changeToast('M', { username: null }), 'Montre « M » libérée (plus aucun agent)');
+    assert.equal(W.changeToast('N', { label: 'N' }), 'Montre « N » renommée');
+    assert.equal(W.changeToast('N', { label: 'N', username: 'awa' }, 'Awa Kone'), 'Montre « N » affectée à Awa Kone et renommée');
+    assert.equal(W.changeToast('M', null), 'Montre « M » inchangée');
+  });
+  it('normalizeWatch : sans agent, ni nom d’agent ni date d’affectation', () => {
+    const w = W.normalizeWatch({ imei: '8800000015', label: 'M', username: '', displayName: 'Fantôme', assignedAt: NOW }) as Watch;
+    assert.equal(w.username, null);
+    assert.equal(w.displayName, null);
+    assert.equal(w.assignedAt, null);
+    const n = W.normalizeWatch({ imei: '8800000015', label: 'M', username: null }) as Watch;
+    assert.deepEqual([n.username, n.displayName, n.assignedAt], [null, null, null]);
+    assert.equal((W.normalizeWatch({ imei: '8800000015', username: 'moussa', assignedAt: 'x' }) as Watch).assignedAt, null);
   });
 });
 
@@ -349,6 +465,7 @@ describe('montres : normalisation des reponses du serveur', () => {
     label: ' Montre 1 ',
     username: 'moussa',
     displayName: 'Moussa Traore',
+    assignedAt: NOW - 2 * HOUR,
     online: true,
     lastSeenAt: NOW - MIN,
     battery: 72,
@@ -359,8 +476,8 @@ describe('montres : normalisation des reponses du serveur', () => {
     assert.deepEqual(W.normalizeWatch(good), { ...good, label: 'Montre 1' });
   });
   it('champs absents : valeurs par defaut honnetes', () => {
-    assert.deepEqual(W.normalizeWatch({ imei: '8800000015' }), { imei: '8800000015', label: 'Montre sans nom', username: '', displayName: 'Agent inconnu', online: false, lastSeenAt: null, battery: null, position: null, lastSosAt: null });
-    assert.equal(W.normalizeWatch({ imei: '8800000015', label: '', username: 'moussa' })?.displayName, 'moussa');
+    assert.deepEqual(W.normalizeWatch({ imei: '8800000015' }), { imei: '8800000015', label: 'Montre sans nom', username: null, displayName: null, assignedAt: null, online: false, lastSeenAt: null, battery: null, position: null, lastSosAt: null });
+    assert.equal(W.normalizeWatch({ imei: '8800000015', label: '', username: 'moussa' })?.displayName, 'moussa', 'agent sans nom connu : son identifiant');
   });
   it('donnees hostiles : IMEI non conforme = ignoree, le reste est ramene a une forme sure', () => {
     for (const bad of [null, undefined, 'x', 12, [], {}, { imei: 8800000015 }, { imei: '12' }, { imei: '88000000150000000000000' }, { imei: '8800000015<script>' }, { imei: '٨٨٠٠٠٠٠٠١٥' }]) assert.equal(W.normalizeWatch(bad), null, JSON.stringify(bad));
@@ -385,7 +502,7 @@ describe('montres : normalisation des reponses du serveur', () => {
 });
 
 describe('montres : tri et choix', () => {
-  const mk = (label: string, imei: string, lastSosAt: number | null = null): Watch => ({ imei, label, username: 'a', displayName: 'A', online: true, lastSeenAt: NOW, battery: 50, position: null, lastSosAt });
+  const mk = (label: string, imei: string, lastSosAt: number | null = null): Watch => ({ imei, label, username: 'a', displayName: 'A', assignedAt: null, online: true, lastSeenAt: NOW, battery: 50, position: null, lastSosAt });
   it('un SOS recent d’abord, puis par nom (accents et casse ignores), sans modifier la liste recue', () => {
     const list = [mk('Zebre', '10000001'), mk('école', '10000002'), mk('Alpha', '10000003', NOW - HOUR * 3), mk('Beta', '10000004', NOW - MIN)];
     const before = list.map((w) => w.label);
@@ -553,6 +670,7 @@ const WATCH = {
   label: 'Montre du portail',
   username: 'moussa',
   displayName: 'Moussa Traore',
+  assignedAt: NOW - 3 * HOUR,
   online: true,
   lastSeenAt: NOW - 2 * MIN,
   battery: 72,
@@ -586,7 +704,20 @@ function mount({ role = 'admin', username = 'chef', routes = {}, confirm = async
     if (!route) throw new Error(`route absente : ${call.method} ${path}`);
     return route(call);
   };
+  const dialogRoot = new FakeEl('div');
+  let dialogClose: (() => void) | undefined;
   const dialogs = {
+    open: (heading: string, content: FakeEl | FakeEl[], opts?: { onClose?: () => void }) => {
+      dialogRoot.setAttribute('data-heading', heading);
+      dialogRoot.replaceChildren(...[content].flat());
+      dialogClose = opts?.onClose;
+    },
+    close: () => {
+      dialogRoot.replaceChildren();
+      const done = dialogClose;
+      dialogClose = undefined;
+      done?.();
+    },
     confirm: async (o: { onConfirm?: () => Promise<unknown> }) => {
       if (!(await confirm(o))) return false;
       await o.onConfirm?.();
@@ -597,6 +728,12 @@ function mount({ role = 'admin', username = 'chef', routes = {}, confirm = async
   created.push(view);
   const q = {
     panel,
+    dialog: dialogRoot,
+    dkey: (k: string) => all(dialogRoot, (e) => e.attrs.get('data-key') === k)[0],
+    dtext: () => dialogRoot.textContent,
+    dheading: () => dialogRoot.attrs.get('data-heading') ?? '',
+    dform: () => all(dialogRoot, (e) => e.tagName === 'form')[0],
+    doptions: () => all(dialogRoot, (e) => e.tagName === 'option').map((o) => o.textContent),
     calls,
     toasts,
     me,
@@ -641,7 +778,7 @@ describe('ecran Montres : administrateur', () => {
     assert.equal(s.section('wa-seen-title').hidden, false);
     assert.equal(s.section('wa-enrol-title').hidden, false);
     const options = all(s.panel, (e) => e.tagName === 'option').map((o) => o.textContent);
-    assert.deepEqual(options, ['Choisir un agent…', 'Awa Kone (awa)', 'Moussa Traore (moussa)']);
+    assert.deepEqual(options, ['Aucun agent (montre libre)', 'Awa Kone (awa)', 'Moussa Traore (moussa)']);
   });
 
   it('hors ligne depuis N min, batterie faible, jamais de position et SOS recent : dit en mots', async () => {
@@ -830,7 +967,7 @@ describe('ecran Montres : administrateur', () => {
     await settle();
     assert.equal(s.key('w:new:imei').value, '', 'le brouillon du precedent est efface');
     assert.equal(s.key('w:new:label').value, '');
-    assert.deepEqual(all(s.panel, (e) => e.tagName === 'option').map((o) => o.textContent), ['Chargement des agents…']);
+    assert.deepEqual(all(s.panel, (e) => e.tagName === 'option').map((o) => o.textContent), ['Aucun agent (montre libre)']);
     assert.equal(s.section('wa-enrol-title').hidden, true);
   });
 
@@ -875,8 +1012,8 @@ describe('ecran Montres : administrateur', () => {
     const s = mount({ routes: { 'GET /api/agents': () => [] } });
     await s.view.loadWatches();
     await settle();
-    assert.match(s.text(), /créez-en un dans l’onglet Agents/);
-    assert.deepEqual(all(s.panel, (e) => e.tagName === 'option').map((o) => o.textContent), ['Aucun agent']);
+    assert.match(s.text(), /la montre sera enrôlée sans agent/);
+    assert.deepEqual(all(s.panel, (e) => e.tagName === 'option').map((o) => o.textContent), ['Aucun agent (montre libre)']);
   });
 
   it('accepte aussi les listes enveloppees (« { watches: [...] } ») et ignore les elements hostiles', async () => {
@@ -887,6 +1024,216 @@ describe('ecran Montres : administrateur', () => {
     assert.equal(s.rows('wa-table').length, 2);
     assert.ok(s.text().includes('<img src=x onerror=alert(1)>'), 'affiche tel quel, comme du texte');
     assert.equal(all(s.panel, (e) => e.tagName === 'img').length, 0, 'jamais interprete comme du HTML');
+  });
+});
+
+describe('ecran Montres : affectation, changement d’agent, liberation', () => {
+  const FREE = { ...WATCH, username: null, displayName: null, assignedAt: null };
+  /** Montre dont l'état suit les PATCH reçus, comme le serveur. */
+  function stateful(initial: typeof WATCH | typeof FREE, patch?: (body: Record<string, unknown>) => unknown) {
+    let current: Record<string, unknown> = { ...initial };
+    return {
+      'GET /api/watches': () => [current],
+      'PATCH /api/watches/8800000015': (call: Call) => {
+        const body = call.body as Record<string, unknown>;
+        const result = patch?.(body);
+        if (result instanceof Promise) return result;
+        current = { ...current, ...('label' in body ? { label: body.label } : {}), ...('username' in body ? { username: body.username, displayName: body.username === 'awa' ? 'Awa Kone' : body.username === 'moussa' ? 'Moussa Traore' : null, assignedAt: body.username ? NOW : null } : {}) };
+        return current;
+      },
+    };
+  }
+  const pick = (s: ReturnType<typeof mount>, username: string) => {
+    s.dkey('w:8800000015:assign-agent').value = username;
+  };
+
+  it('liste : « Affectée à … depuis … » ou « Non affectée » (distinct d’une erreur)', async () => {
+    install();
+    const s = mount({ routes: { 'GET /api/watches': () => [WATCH, { ...FREE, imei: '8800000016', label: 'Libre' }] } });
+    await s.view.loadWatches();
+    await settle();
+    const [free, assigned] = s.rows('wa-table'); // tri par nom : « Libre » avant « Montre du portail »
+    assert.match(assigned.textContent, /Moussa Traore/);
+    assert.match(assigned.textContent, /depuis (aujourd’hui|hier|le )/);
+    assert.ok(assigned.textContent.includes('Changer d’agent'));
+    assert.ok(free.textContent.includes('Non affectée') && free.textContent.includes('Son SOS est traité quand même.'));
+    assert.ok(free.textContent.includes('Affecter'));
+    const tag = all(free, (e) => e.className.includes('tag'))[0];
+    assert.ok(tag.className.includes('is-info') && !tag.className.includes('is-alarm'), 'information, pas alarme');
+    assert.ok(s.text().includes('Affectation'), 'colonne Affectation');
+  });
+
+  it('affecter une montre libre : pas de confirmation, PATCH {username}, liste rechargée', async () => {
+    install();
+    const s = mount({ routes: stateful(FREE) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    assert.equal(s.dheading(), 'Affecter la montre « Montre du portail »');
+    assert.deepEqual(s.doptions(), ['Aucun agent (montre libre)', 'Awa Kone (awa)', 'Moussa Traore (moussa)']);
+    assert.equal(s.dkey('w:8800000015:assign-agent').value, '');
+    pick(s, 'awa');
+    s.dform().fire('submit');
+    await settle();
+    assert.deepEqual(s.calls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ username: 'awa' }]);
+    assert.equal(s.dialog.children.length, 0, 'fenêtre fermée');
+    assert.deepEqual(s.toasts, ['Montre « Montre du portail » affectée à Awa Kone']);
+    assert.ok(s.rows('wa-table')[0].textContent.includes('Awa Kone'), 'liste rechargée');
+  });
+
+  it('changer d’agent : confirmation qui dit ce que ça change, puis PATCH ; « Retour » garde la saisie', async () => {
+    install();
+    const s = mount({ routes: stateful(WATCH) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    assert.equal(s.dheading(), 'Changer l’agent de la montre « Montre du portail »');
+    assert.deepEqual(s.doptions(), ['Aucun agent (libérer la montre)', 'Moussa Traore (moussa)', 'Awa Kone (awa)']);
+    assert.equal(s.dkey('w:8800000015:assign-agent').value, 'moussa');
+    pick(s, 'awa');
+    s.dform().fire('submit');
+    await settle();
+    assert.equal(s.calls.some((c) => c.method === 'PATCH'), false, 'rien ne part avant la confirmation');
+    assert.equal(s.dheading(), 'Changer d’agent ?');
+    assert.match(s.dtext(), /attribués à Awa Kone, et plus à Moussa Traore/);
+    // Retour : la saisie est rendue.
+    s.dkey('w:8800000015:assign-back').fire('click');
+    assert.equal(s.dkey('w:8800000015:assign-agent').value, 'awa');
+    s.dform().fire('submit');
+    await settle();
+    s.dkey('w:8800000015:assign-confirm').fire('click');
+    await settle();
+    assert.deepEqual(s.calls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ username: 'awa' }]);
+    assert.deepEqual(s.toasts, ['Montre « Montre du portail » affectée à Awa Kone']);
+    assert.equal(s.dialog.children.length, 0);
+  });
+
+  it('libérer : confirmation (montre seule, sans agent), PATCH {username: null}', async () => {
+    install();
+    const s = mount({ routes: stateful(WATCH) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    pick(s, '');
+    s.dform().fire('submit');
+    await settle();
+    assert.equal(s.dheading(), 'Libérer la montre ?');
+    assert.match(s.dtext(), /ne sera plus attribuée à Moussa Traore.*au nom de la montre seule/);
+    s.dkey('w:8800000015:assign-confirm').fire('click');
+    await settle();
+    assert.deepEqual(s.calls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ username: null }]);
+    assert.deepEqual(s.toasts, ['Montre « Montre du portail » libérée (plus aucun agent)']);
+    assert.ok(s.rows('wa-table')[0].textContent.includes('Non affectée'));
+  });
+
+  it('renommer seulement : pas de confirmation, PATCH {label}', async () => {
+    install();
+    const s = mount({ routes: stateful(WATCH) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    s.dkey('w:8800000015:assign-label').value = '  Montre du portail sud  ';
+    s.dform().fire('submit');
+    await settle();
+    assert.deepEqual(s.calls.filter((c) => c.method === 'PATCH').map((c) => c.body), [{ label: 'Montre du portail sud' }]);
+    assert.deepEqual(s.toasts, ['Montre « Montre du portail sud » renommée']);
+    assert.ok(s.rows('wa-table')[0].textContent.includes('Montre du portail sud'));
+  });
+
+  it('rien de changé ou nom invalide : aucun appel, message sur place', async () => {
+    install();
+    const s = mount({ routes: stateful(WATCH) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    s.dform().fire('submit');
+    await settle();
+    assert.equal(s.calls.some((c) => c.method === 'PATCH'), false);
+    assert.match(s.dtext(), /Rien n’a changé/);
+    s.dkey('w:8800000015:assign-label').value = '   ';
+    s.dform().fire('submit');
+    await settle();
+    assert.equal(s.calls.some((c) => c.method === 'PATCH'), false);
+    assert.match(s.dtext(), /Donnez un nom à la montre/);
+    assert.equal(s.dkey('w:8800000015:assign-label').attrs.get('aria-invalid'), 'true');
+    s.dkey('w:8800000015:assign-label').value = 'x'.repeat(61);
+    s.dform().fire('submit');
+    await settle();
+    assert.match(s.dtext(), /trop long/);
+  });
+
+  it('erreur du serveur : message en français dans la fenêtre, saisie gardée, bouton libéré ; montre disparue : liste actualisée', async () => {
+    install();
+    const s = mount({ routes: stateful(FREE, () => Promise.reject(new Error('Agent inconnu'))) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    pick(s, 'awa');
+    s.dform().fire('submit');
+    await settle();
+    assert.match(s.dtext(), /Cet agent n’existe pas \(ou plus\)/);
+    assert.equal(s.dkey('w:8800000015:assign-agent').attrs.get('aria-invalid'), 'true');
+    assert.equal(s.dkey('w:8800000015:assign-agent').value, 'awa', 'la saisie reste');
+    assert.equal(s.dkey('w:8800000015:assign-save').disabled, false);
+    assert.notEqual(s.dialog.children.length, 0, 'la fenêtre reste ouverte');
+    assert.deepEqual(s.toasts, []);
+  });
+
+  it('erreur à la confirmation : affichée dans la confirmation, qui reste utilisable ; « Montre introuvable » recharge la liste', async () => {
+    install();
+    const s = mount({ routes: stateful(WATCH, () => Promise.reject(new Error('Montre introuvable'))) });
+    await s.view.loadWatches();
+    await settle();
+    const before = s.calls.filter((c) => c.path === '/api/watches' && c.method === 'GET').length;
+    s.key('w:8800000015:assign').fire('click');
+    pick(s, '');
+    s.dform().fire('submit');
+    await settle();
+    s.dkey('w:8800000015:assign-confirm').fire('click');
+    await settle();
+    assert.match(s.dtext(), /Cette montre n’existe plus/);
+    assert.equal(s.dkey('w:8800000015:assign-confirm').disabled, false);
+    assert.ok(s.calls.filter((c) => c.path === '/api/watches' && c.method === 'GET').length > before, 'la liste est actualisée');
+  });
+
+  it('la liste des agents n’est pas encore connue : la fenêtre le dit, et l’agent actuel reste proposé', async () => {
+    install();
+    const s = mount({ routes: { 'GET /api/agents': () => Promise.reject(new Error('Agents indisponibles')) } });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    assert.deepEqual(s.doptions(), ['Aucun agent (libérer la montre)', 'Moussa Traore (moussa)']);
+    assert.match(s.dtext(), /La liste des agents n’est pas chargée/);
+  });
+
+  it('une déconnexion ferme la fenêtre ; une réponse partie avant ne change rien', async () => {
+    install();
+    let release: (v: unknown) => void = () => {};
+    const s = mount({ routes: stateful(FREE, () => new Promise((resolve) => (release = resolve))) });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:8800000015:assign').fire('click');
+    pick(s, 'awa');
+    s.dform().fire('submit');
+    await settle();
+    s.view.reset();
+    assert.equal(s.dialog.children.length, 0, 'fenêtre fermée');
+    release({});
+    await settle();
+    assert.deepEqual(s.toasts, [], 'aucun message pour une session close');
+  });
+
+  it('enrôler sans agent : accepté, corps avec username null', async () => {
+    install();
+    const s = mount({ routes: { 'POST /api/watches': () => FREE } });
+    await s.view.loadWatches();
+    await settle();
+    s.key('w:new:imei').value = '8800000016';
+    s.key('w:new:label').value = 'Montre de réserve';
+    all(s.panel, (e) => e.tagName === 'form')[0].fire('submit');
+    await settle();
+    assert.deepEqual(s.calls.find((c) => c.method === 'POST')?.body, { imei: '8800000016', label: 'Montre de réserve', username: null });
+    assert.equal(s.key('w:new:imei').attrs.get('aria-invalid'), undefined);
   });
 });
 
@@ -902,6 +1249,9 @@ describe('ecran Montres : chef de poste (lecture seule)', () => {
     const [row] = s.rows('wa-table');
     assert.ok(row.textContent.includes('Montre du portail'));
     assert.ok(!row.textContent.includes('Retirer'));
+    assert.ok(!row.textContent.includes('Changer d’agent') && !row.textContent.includes('Affecter'), 'ni affecter ni changer d’agent');
+    assert.equal(s.key('w:8800000015:assign'), undefined);
+    assert.ok(row.textContent.includes('Moussa Traore'), 'mais l’affectation se lit');
     assert.equal(all(s.panel, (e) => e.tagName === 'th' && e.textContent === 'Actions').length, 0);
     assert.match(s.text(), /Lecture seule/);
     assert.ok(all(row, (e) => e.tagName === 'a').length === 1, 'le lien de carte reste disponible');
@@ -993,7 +1343,7 @@ describe('rubrique Montres : page, onglet et code servi (CSP stricte)', () => {
   });
 
   it('un etat se dit par une icone ET un mot ; chaque champ a son libelle ; le tableau a un titre', () => {
-    for (const label of ['Numéro de la montre (IMEI)', 'Nom de la montre', 'Agent qui la porte']) assert.ok(src.includes(label), label);
+    for (const label of ['Numéro de la montre (IMEI)', 'Nom de la montre', 'Agent (facultatif)', 'Aucun agent (montre libre)']) assert.ok(src.includes(label), label);
     assert.match(code, /caption/);
     assert.match(code, /icon\('state-ok'\), state\.label/);
     assert.match(code, /icon\('state-offline'\), state\.label/);

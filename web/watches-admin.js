@@ -31,6 +31,8 @@ export const RECENT_SOS_MS = 60 * 60_000;
 
 const FORBIDDEN_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cf}]/u;
 const AUTO_REFRESH_MS = 30000;
+/** Premier choix de toute liste d'agents : la montre reste libre (son SOS est traité quand même, au nom de la montre). */
+const FREE_OPTION = 'Aucun agent (montre libre)';
 const frSort = (a, b) => a.localeCompare(b, 'fr');
 const pad = (n) => String(n).padStart(2, '0');
 const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
@@ -65,10 +67,10 @@ export function watchLabelProblem(label) {
   return null;
 }
 
-/** Agent de la montre : obligatoire, et connu si la liste des agents l'est (`usernames` : tableau, ou null si inconnue). */
+/** Affectation : facultative (vide = montre libre) ; si un agent est choisi, il doit être connu quand la liste des agents l'est (`usernames` : tableau, ou null si inconnue). */
 export function watchAgentProblem(username, usernames = null) {
   const value = text(username).trim();
-  if (!value) return 'Choisissez l’agent qui portera la montre.';
+  if (!value) return null;
   if (Array.isArray(usernames) && !usernames.includes(value)) return 'Cet agent n’existe pas (ou plus) : actualisez la page et choisissez-en un autre.';
   return null;
 }
@@ -89,10 +91,47 @@ export function watchProblems(form, { agents = null } = {}) {
   return out;
 }
 
-/** Corps de `POST /api/watches`. Ne valide rien : l'appelant passe d'abord par `watchProblems`. */
+/** Corps de `POST /api/watches` (`username: null` : montre libre). Ne valide rien : l'appelant passe d'abord par `watchProblems`. */
 export function buildWatchPayload(form) {
   const f = form && typeof form === 'object' ? form : {};
-  return { imei: normalizeImei(f.imei), label: text(f.label).normalize('NFC').trim(), username: text(f.username).trim() };
+  return { imei: normalizeImei(f.imei), label: text(f.label).normalize('NFC').trim(), username: text(f.username).trim() || null };
+}
+
+const sameName = (a, b) => text(a).normalize('NFC').trim() === text(b).normalize('NFC').trim();
+
+/**
+ * Corps de `PATCH /api/watches/:imei` : seulement ce qui change (`label`, `username` : un agent ou null pour libérer).
+ * `current` : la montre affichée ; `next` : `{ label, username }` saisis (username vide = libre). Null si rien ne change.
+ */
+export function buildPatchPayload(current, next) {
+  const c = current && typeof current === 'object' ? current : {};
+  const n = next && typeof next === 'object' ? next : {};
+  const body = {};
+  if (!sameName(n.label, c.label)) body.label = text(n.label).normalize('NFC').trim();
+  const wanted = text(n.username).trim() || null;
+  const before = typeof c.username === 'string' && c.username !== '' ? c.username : null;
+  if (wanted !== before) body.username = wanted;
+  return Object.keys(body).length ? body : null;
+}
+
+/**
+ * Ce que change une nouvelle affectation, à faire confirmer : `before` / `after` sont des noms d'agent (ou null).
+ * Null quand il n'y a rien à confirmer (aucun changement, ou montre libre qui reçoit un agent).
+ */
+export function reassignMessage(before, after, label) {
+  const from = before ? text(before).trim() : null;
+  const to = after ? text(after).trim() : null;
+  if (!from || from === to) return null;
+  if (!to) return `La montre « ${label} » ne sera plus attribuée à ${from} : son SOS et sa position seront signalés au nom de la montre seule, sans agent. Vous pourrez l’affecter de nouveau à tout moment.`;
+  return `Le SOS et la position de la montre « ${label} » seront désormais attribués à ${to}, et plus à ${from}.`;
+}
+
+/** Message de confirmation affiché après un changement : « Montre « X » affectée à Y », « libérée », « renommée »… */
+export function changeToast(label, body, agentName) {
+  const parts = [];
+  if (body && 'username' in body) parts.push(body.username ? `affectée à ${agentName || body.username}` : 'libérée (plus aucun agent)');
+  if (body && 'label' in body) parts.push('renommée');
+  return `Montre « ${label} » ${parts.join(' et ') || 'inchangée'}`;
 }
 
 /** Champ du formulaire visé par un message d'erreur du serveur (IMEI, nom, agent), ou null. */
@@ -114,6 +153,7 @@ export function serverMessage(message) {
   const max = /^(\d+) montres au plus/i.exec(m);
   if (max) return `Le PSIM ne gère pas plus de ${max[1]} montres : retirez-en une avant d’en ajouter.`;
   if (/^Montre introuvable/i.test(m)) return 'Cette montre n’existe plus : la liste va être actualisée.';
+  if (/^Rien a modifier/i.test(m)) return 'Rien n’a changé : modifiez le nom ou l’agent avant d’enregistrer.';
   return m;
 }
 
@@ -180,6 +220,25 @@ export function sosInfo(lastSosAt, now = Date.now()) {
   return { key: 'old', text: capFirst(whenText(lastSosAt, now)) };
 }
 
+/**
+ * Affectation d'une montre : `{ key: 'assigned'|'free', name, since }`. Une montre libre n'est pas une anomalie : son SOS est
+ * traité quand même (au nom de la montre). `since` : « depuis hier à 08:10 », vide si la date est inconnue.
+ */
+export function assignmentInfo(watch, now = Date.now()) {
+  const w = watch && typeof watch === 'object' ? watch : {};
+  const username = text(w.username).trim();
+  if (!username) return { key: 'free', name: 'Non affectée', since: '' };
+  return { key: 'assigned', name: text(w.displayName).trim() || username, since: isTime(w.assignedAt) ? `depuis ${whenText(w.assignedAt, now)}` : '' };
+}
+
+/** Ce que coûte le retrait d'une montre, en mots simples (selon qu'elle a un agent ou non). */
+export function retireMessage(watch) {
+  const w = watch && typeof watch === 'object' ? watch : {};
+  const who = text(w.displayName).trim() || text(w.username).trim();
+  const press = who ? `si ${who} appuie sur le bouton SOS` : 'si quelqu’un appuie sur le bouton SOS de la montre';
+  return `Le PSIM n’écoutera plus cette montre : sa position ne sera plus suivie et, ${press}, personne ne sera prévenu. La montre reste utilisable ; elle réapparaîtra dans « Montres détectées » tant qu’elle se signale.`;
+}
+
 /** Montre inconnue vue : « Vue il y a 4 min ». */
 export const seenText = (seen, now = Date.now()) => (seen && isTime(seen.lastAt) ? `Vue ${phoneAgo(seen.lastAt, now)}` : 'Vue à une heure inconnue');
 
@@ -194,12 +253,13 @@ export function normalizeWatch(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.imei !== 'string' || !WATCH_IMEI.test(raw.imei)) return null;
   const pos = raw.position && typeof raw.position === 'object' ? raw.position : null;
   const position = pos && validLat(pos.lat) && validLon(pos.lon) && isTime(pos.at) ? { lat: pos.lat, lon: pos.lon, at: pos.at, valid: pos.valid !== false } : null;
-  const username = text(raw.username).trim();
+  const username = text(raw.username).trim().slice(0, 200) || null;
   return {
     imei: raw.imei,
     label: text(raw.label).trim().slice(0, 200) || 'Montre sans nom',
     username,
-    displayName: text(raw.displayName).trim().slice(0, 200) || username || 'Agent inconnu',
+    displayName: username === null ? null : text(raw.displayName).trim().slice(0, 200) || username,
+    assignedAt: username !== null && isTime(raw.assignedAt) ? raw.assignedAt : null,
     online: raw.online === true,
     lastSeenAt: isTime(raw.lastSeenAt) ? raw.lastSeenAt : null,
     battery: typeof raw.battery === 'number' && Number.isFinite(raw.battery) && raw.battery >= 0 ? Math.min(100, Math.round(raw.battery)) : null,
@@ -359,12 +419,12 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
           { class: 'empty' },
           icon('clock'),
           h('strong', { text: 'Aucune montre pour l’instant.' }),
-          h('span', { text: 'Une montre connectée donne la position de l’agent qui la porte et lui permet d’envoyer un SOS d’un seul geste.' }),
+          h('span', { text: 'Une montre connectée donne sa position et un bouton SOS. Elle peut être affectée à un agent, ou rester libre.' }),
           admin ? h('button', { class: 'btn btn-primary', type: 'button', 'data-key': 'w:empty-add', onclick: () => enrolForm.focus() }, icon('plus'), 'Enrôler une montre') : h('span', { text: 'Un administrateur peut en ajouter.' }),
         ),
       );
     } else {
-      const head = [th('Montre'), th('Agent'), th('Liaison'), th('Batterie'), th('Dernière position'), th('Dernier SOS')];
+      const head = [th('Montre'), th('Affectation'), th('Liaison'), th('Batterie'), th('Dernière position'), th('Dernier SOS')];
       if (admin) head.push(h('th', { scope: 'col' }, h('span', { class: 'sr-only', text: 'Actions' })));
       listBox.replaceChildren(
         h(
@@ -385,6 +445,7 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
     const battery = batteryInfo(w.battery);
     const pos = positionInfo(w.position, now);
     const sos = sosInfo(w.lastSosAt, now);
+    const assign = assignmentInfo(w, now);
 
     // Liaison : pastille (icône + mots), précision en dessous.
     const liaison =
@@ -414,19 +475,27 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
 
     const cells = [
       h('td', { 'data-label': 'Montre', class: 'adm-who' }, h('span', { class: 'adm-who-name' }, h('strong', { text: w.label })), h('span', { class: 'adm-who-sub adm-mono', text: `IMEI ${w.imei}` })),
-      h('td', { 'data-label': 'Agent' }, h('span', { class: 'wa-cell' }, h('span', { text: w.displayName }), w.username && w.username !== w.displayName ? h('span', { class: 'adm-who-sub adm-mono', text: w.username }) : null)),
+      h(
+        'td',
+        { 'data-label': 'Affectation' },
+        assign.key === 'assigned'
+          ? h('span', { class: 'wa-cell' }, h('strong', { text: assign.name }), assign.since ? h('span', { class: 'ag-detail', text: assign.since }) : null, w.username !== assign.name ? h('span', { class: 'adm-who-sub adm-mono', text: w.username }) : null)
+          : h('span', { class: 'wa-cell' }, h('span', { class: 'tag is-info is-dashed' }, icon('info'), assign.name), h('span', { class: 'ag-detail', text: 'Son SOS est traité quand même.' })),
+      ),
       h('td', { 'data-label': 'Liaison' }, liaison),
       h('td', { 'data-label': 'Batterie' }, batteryCell),
       h('td', { 'data-label': 'Dernière position' }, positionCell),
       h('td', { 'data-label': 'Dernier SOS' }, sosCell),
     ];
     if (admin) {
+      const assignBtn = h('button', { class: 'btn btn-sm', type: 'button', 'aria-label': assign.key === 'assigned' ? `Changer l’agent de la montre ${w.label}` : `Affecter la montre ${w.label} à un agent`, 'data-key': k('assign') }, icon('users'), assign.key === 'assigned' ? 'Changer d’agent' : 'Affecter');
+      assignBtn.addEventListener('click', () => openAssign(w, k('assign')));
       const retire = h('button', { class: 'btn btn-sm btn-danger', type: 'button', 'aria-label': `Retirer la montre ${w.label}`, 'data-key': k('retire') }, icon('trash'), 'Retirer');
       retire.addEventListener('click', async () => {
         const ok = await dialogs.confirm({
           heading: `Retirer la montre « ${w.label} »`,
-          message: `Le PSIM n’écoutera plus cette montre : sa position ne sera plus suivie et, si ${w.displayName} appuie sur le bouton SOS, personne ne sera prévenu. La montre reste utilisable ; elle réapparaîtra dans « Montres détectées » tant qu’elle se signale.`,
-          details: `IMEI ${w.imei}, portée par ${w.displayName}.`,
+          message: retireMessage(w),
+          details: assign.key === 'assigned' ? `IMEI ${w.imei}, affectée à ${assign.name}.` : `IMEI ${w.imei}, non affectée.`,
           confirmLabel: 'Retirer la montre',
           onConfirm: () => api(`/api/watches/${encodeURIComponent(w.imei)}`, { method: 'DELETE' }),
         });
@@ -435,9 +504,130 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
         pendingFocus = k('retire');
         loadWatches();
       });
-      cells.push(h('td', { class: 'adm-actions-cell' }, h('div', { class: 'actions' }, retire)));
+      cells.push(h('td', { class: 'adm-actions-cell' }, h('div', { class: 'actions' }, assignBtn, retire)));
     }
     return h('tr', { class: sos.key === 'recent' ? 'wa-sos' : '' }, ...cells);
+  }
+
+  // ================================================================ affecter, changer d'agent, renommer
+
+  /** Fenêtre commune : une seule à la fois. On retient la nôtre pour la fermer à la déconnexion ou au changement d'écran. */
+  let ownedDialog = 0;
+  let silentClose = false;
+  function openOwned(heading, content, originKey) {
+    const token = ++ownedDialog;
+    dialogs.open(heading, content, {
+      onClose: () => {
+        if (ownedDialog === token) ownedDialog = 0;
+        if (silentClose || !originKey) return;
+        const origin = panel.querySelector(`[data-key="${CSS.escape(originKey)}"]`);
+        if (origin && !origin.disabled) origin.focus({ preventScroll: true });
+      },
+    });
+  }
+  /** Ferme notre fenêtre sans déplacer le focus (déconnexion, changement d'écran). */
+  function closeOwned() {
+    if (!ownedDialog) return;
+    silentClose = true;
+    try {
+      dialogs.close();
+    } finally {
+      silentClose = false;
+      ownedDialog = 0;
+    }
+  }
+
+  /** Nom affiché d'un agent d'après son identifiant (liste chargée), sinon l'identifiant. */
+  const agentName = (username) => agentChoices?.find((a) => a.username === username)?.displayName || username || null;
+
+  /**
+   * Fenêtre « Affecter / Changer d'agent » d'une montre : agent (ou aucun), nom. Un changement qui retire ou remplace un
+   * agent est confirmé dans la même fenêtre, avec ce qu'il change. `initial` : saisie à retrouver en revenant de la confirmation.
+   */
+  function openAssign(w, originKey, initial = null) {
+    const k = (what) => `w:${w.imei}:${what}`;
+    const ep = epoch;
+    const heading = w.username ? `Changer l’agent de la montre « ${w.label} »` : `Affecter la montre « ${w.label} »`;
+    const agent = h('select', { 'data-key': k('assign-agent') });
+    const known = agentChoices ?? [];
+    const names = new Set();
+    const options = [{ username: w.username, displayName: w.displayName }, ...known].filter((a) => a.username && !names.has(a.username) && names.add(a.username));
+    agent.replaceChildren(
+      h('option', { value: '', text: w.username ? 'Aucun agent (libérer la montre)' : FREE_OPTION }),
+      ...options.map((a) => h('option', { value: a.username, text: agentChoiceLabel({ username: a.username, displayName: a.displayName || a.username }) })),
+    );
+    agent.value = initial ? initial.username : (w.username ?? '');
+    const name = h('input', { maxlength: String(MAX_WATCH_LABEL), autocomplete: 'off', required: true, 'data-key': k('assign-label') });
+    name.value = initial ? initial.label : w.label;
+    const error = h('p', { class: 'form-error', role: 'alert' });
+    const save = h('button', { class: 'btn btn-primary', type: 'submit', 'data-key': k('assign-save') }, 'Enregistrer');
+    const cancel = h('button', { class: 'btn', type: 'button', text: 'Annuler', onclick: () => dialogs.close() });
+    const note = agentChoices === null ? h('p', { class: 'hint', text: 'La liste des agents n’est pas chargée : fermez cette fenêtre et actualisez la liste.' }) : null;
+    let busy = false;
+
+    /** Envoie les changements ; l'erreur du serveur s'affiche sur place, sans rien perdre de la saisie. */
+    async function send(body, button, errorEl, targets) {
+      if (busy) return;
+      busy = true;
+      setBusy(button, true);
+      try {
+        await api(`/api/watches/${encodeURIComponent(w.imei)}`, { method: 'PATCH', body });
+        if (ep !== epoch) return;
+        busy = false;
+        setBusy(button, false);
+        pendingFocus = originKey;
+        dialogs.close();
+        toast(changeToast(body.label ?? w.label, body, agentName(body.username)), 'ok');
+        loadWatches();
+      } catch (err) {
+        if (ep !== epoch) return;
+        errorEl.textContent = serverMessage(err.message);
+        const target = targets[serverProblemKey(err.message)] ?? button;
+        if (target !== button) target.setAttribute('aria-invalid', 'true');
+        target.focus();
+        if (/introuvable/i.test(err.message)) loadWatches(); // la montre a disparu : la liste se met à jour
+      } finally {
+        busy = false;
+        setBusy(button, false);
+      }
+    }
+
+    const form = h(
+      'form',
+      {
+        class: 'adm-form dialog-form',
+        novalidate: true,
+        'aria-label': heading,
+        onsubmit: (e) => {
+          e.preventDefault();
+          if (busy) return;
+          clearInvalid(form, error);
+          const values = { label: name.value, username: agent.value };
+          const labelProblem = watchLabelProblem(values.label);
+          if (labelProblem) return markInvalid(name, error, labelProblem);
+          const agentProblem = watchAgentProblem(values.username, agentChoices ? [...agentChoices.map((a) => a.username), w.username].filter(Boolean) : null);
+          if (agentProblem) return markInvalid(agent, error, agentProblem);
+          const body = buildPatchPayload(w, values);
+          if (!body) return markInvalid(null, error, serverMessage('Rien a modifier'));
+          const warning = 'username' in body ? reassignMessage(w.displayName || w.username, body.username ? agentName(body.username) : null, w.label) : null;
+          if (!warning) return send(body, save, error, { username: agent, label: name });
+          // Confirmation : même fenêtre, nouveau contenu ; « Retour » rend la saisie.
+          const confirmError = h('p', { class: 'form-error', role: 'alert' });
+          const back = h('button', { class: 'btn', type: 'button', text: 'Retour', 'data-key': k('assign-back') });
+          const confirmBtn = h('button', { class: 'btn btn-primary', type: 'button', 'data-autofocus': '', 'data-key': k('assign-confirm') }, body.username ? 'Changer d’agent' : 'Libérer la montre');
+          back.addEventListener('click', () => openAssign(w, originKey, values));
+          confirmBtn.addEventListener('click', () => send(body, confirmBtn, confirmError, {}));
+          openOwned(body.username ? 'Changer d’agent ?' : 'Libérer la montre ?', h('div', { class: 'dialog-form' }, h('p', { class: 'dialog-lead', text: warning }), confirmError, h('div', { class: 'actions dialog-actions' }, back, confirmBtn)), originKey);
+        },
+      },
+      h('p', { class: 'dialog-lead', text: w.username ? `Cette montre est affectée à ${w.displayName}. Choisissez un autre agent, ou aucun.` : 'Cette montre n’est affectée à personne. Son SOS est traité quand même, au nom de la montre.' }),
+      field(h, 'Agent', agent, 'Le SOS et la position de la montre seront attribués à cet agent.'),
+      field(h, 'Nom de la montre', name),
+      note,
+      error,
+      h('div', { class: 'actions dialog-actions' }, cancel, save),
+    );
+    openOwned(heading, form, originKey);
   }
 
   // ================================================================ montres détectées, pas encore enrôlées
@@ -527,7 +717,7 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
   function buildEnrolForm() {
     const imei = h('input', { id: 'wa-imei', type: 'text', inputmode: 'numeric', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: '30', required: true, placeholder: 'ex. 8800000015', 'data-key': 'w:new:imei' });
     const label = h('input', { id: 'wa-label', maxlength: String(MAX_WATCH_LABEL), autocomplete: 'off', required: true, placeholder: 'ex. Montre du portail nord', 'data-key': 'w:new:label' });
-    const agent = h('select', { id: 'wa-agent', required: true, 'data-key': 'w:new:agent' }, h('option', { value: '', text: 'Chargement des agents…' }));
+    const agent = h('select', { id: 'wa-agent', 'data-key': 'w:new:agent' }, h('option', { value: '', text: FREE_OPTION }));
     const agentNote = h('p', { class: 'hint wa-agent-note', role: 'status' });
     const error = h('p', { class: 'form-error', role: 'alert' });
     const submit = h('button', { class: 'btn btn-primary', type: 'submit', 'data-key': 'w:new:submit' }, icon('plus'), 'Enrôler la montre');
@@ -575,7 +765,7 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
         { class: 'form-grid adm-grid' },
         field(h, 'Numéro de la montre (IMEI)', imei, 'Le numéro de série de la montre, de 8 à 20 chiffres (en général 15). Il est lisible sur la montre ou dans « Montres détectées » ci-dessus.'),
         field(h, 'Nom de la montre', label, 'Pour la reconnaître dans la liste, par exemple l’endroit où elle est utilisée.'),
-        field(h, 'Agent qui la porte', agent, 'Le SOS de la montre sera envoyé au nom de cet agent.'),
+        field(h, 'Agent (facultatif)', agent, 'Une montre sans agent envoie quand même ses SOS, au nom de la montre. Vous pourrez l’affecter plus tard.'),
       ),
       agentNote,
       error,
@@ -604,23 +794,23 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
         if (!list) return;
         const signature = list.map((a) => `${a.username}\u0000${agentChoiceLabel(a)}`).join('\u0001');
         if (signature === agentSignature) {
-          if (list.length === 0) agentNote.textContent = problem || 'Aucun agent n’existe encore : créez-en un dans l’onglet Agents avant d’enrôler une montre.';
+          if (list.length === 0) agentNote.textContent = problem || 'Aucun agent n’existe encore : la montre sera enrôlée sans agent ; vous pourrez l’affecter plus tard (onglet Agents pour en créer un).';
           return;
         }
         agentSignature = signature;
         const current = agent.value;
         agent.replaceChildren(
-          h('option', { value: '', text: list.length ? 'Choisir un agent…' : 'Aucun agent' }),
+          h('option', { value: '', text: FREE_OPTION }),
           ...list.map((a) => h('option', { value: a.username, text: agentChoiceLabel(a) })),
         );
         agent.value = list.some((a) => a.username === current) ? current : '';
-        if (list.length === 0) agentNote.textContent = problem || 'Aucun agent n’existe encore : créez-en un dans l’onglet Agents avant d’enrôler une montre.';
+        if (list.length === 0) agentNote.textContent = problem || 'Aucun agent n’existe encore : la montre sera enrôlée sans agent ; vous pourrez l’affecter plus tard (onglet Agents pour en créer un).';
       },
       reset() {
         clearAll();
         clearInvalid(form, error);
         agentNote.textContent = '';
-        agent.replaceChildren(h('option', { value: '', text: 'Chargement des agents…' })); // la liste du compte précédent ne reste pas
+        agent.replaceChildren(h('option', { value: '', text: FREE_OPTION })); // la liste du compte précédent ne reste pas
         busy = false;
         setBusy(submit, false);
       },
@@ -677,6 +867,7 @@ export function createWatchesAdmin({ api, h, icon, toast, dialogs, ui, getMe = (
   /** Arrête le rafraîchissement (changement d'onglet ou d'écran). */
   function hide() {
     stopTimer();
+    closeOwned();
   }
 
   /** Déconnexion : liste et formulaire vidés, aucune réponse en vol ne sera affichée. */
