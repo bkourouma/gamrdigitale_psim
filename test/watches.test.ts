@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { describe, it } from 'node:test';
-import { createAgents } from '../server/agents.ts';
+import { AGENT_SCHEMA, createAgents } from '../server/agents.ts';
 import { createUser, setSessionValidator, useSessionStore } from '../server/auth.ts';
 import { openDb } from '../server/db.ts';
 import { PsimError, createEngine } from '../server/engine.ts';
@@ -154,5 +154,62 @@ describe('montres : connexion TCP reelle', () => {
     server.close();
     assert.equal(got, '[3G*8800000015*0002*LK][3G*8800000015*0002*AL]');
     assert.equal(h.engine.listAudit(500).filter((a) => a.action === 'sos_sent').length, 1);
+  });
+});
+
+describe('montres : equipement distinct, affectation a un agent', () => {
+  it('enrolement sans agent ; affectation, changement et liberation journalises', () => {
+    const h = setup();
+    h.agents.createAgent('admin', { username: 'awa', displayName: 'Awa Kone', pin: '90817', zones: [] });
+    const w = h.watches.enrol('admin', { imei: IMEI, label: 'Montre 1' });
+    assert.equal(w.username, null);
+    assert.equal(w.displayName, null);
+    assert.equal(h.watches.update('admin', IMEI, { username: 'moussa' }).displayName, 'Moussa Traore');
+    assert.ok(h.watches.list()[0].assignedAt !== null);
+    assert.equal(h.watches.update('admin', IMEI, { username: 'awa' }).username, 'awa');
+    assert.equal(h.watches.update('admin', IMEI, { username: null }).username, null);
+    assert.equal(h.watches.update('admin', IMEI, { label: 'Montre rouge' }).label, 'Montre rouge');
+    assert.deepEqual(h.engine.listAudit(500).filter((a) => a.action === 'agent_watch_assigned').map((a) => a.details).reverse(), [
+      'montre « Montre 1 » : aucun agent -> agent moussa',
+      'montre « Montre 1 » : agent moussa -> agent awa',
+      'montre « Montre 1 » : agent awa -> aucun agent',
+    ]);
+    assert.throws(() => h.watches.update('admin', IMEI, { username: 'inconnu' }), (e) => e instanceof PsimError && e.status === 400);
+    assert.throws(() => h.watches.update('admin', IMEI, {}), (e) => e instanceof PsimError && e.status === 400);
+    assert.throws(() => h.watches.update('admin', '99999999', { label: 'x' }), (e) => e instanceof PsimError && e.status === 404);
+  });
+  it('SOS d une montre sans agent : incident au nom de la montre, GPS dans le texte', () => {
+    const h = setup();
+    h.watches.enrol('admin', { imei: IMEI, label: 'Montre libre' });
+    h.watches.handle(f(UD()));
+    h.watches.handle(f(UD('00010000').replace('UD,', 'AL,')));
+    const sos = h.engine.listAudit(500).filter((a) => a.action === 'sos_sent');
+    assert.equal(sos.length, 1);
+    assert.match(sos[0].details ?? '', /montre « Montre libre »/);
+    const dev = h.engine.getDevice('A-watch-' + IMEI);
+    assert.equal(dev?.name, 'Montre Montre libre');
+    // La meme montre, affectee ensuite, alerte au nom de l agent.
+    h.clock.t += 3 * 60_000;
+    h.watches.update('admin', IMEI, { username: 'moussa' });
+    h.watches.handle(f(UD('00010000').replace('UD,', 'AL,')));
+    assert.equal(h.engine.listAudit(500).filter((a) => a.action === 'sos_sent').length, 2);
+  });
+  it('agent affecte supprime : le SOS part quand meme', () => {
+    const h = enrolled();
+    h.db.prepare('DELETE FROM agent_profile WHERE username = ?').run('moussa');
+    h.watches.handle(f(UD('00010000').replace('UD,', 'AL,')));
+    assert.equal(h.engine.listAudit(500).filter((a) => a.action === 'sos_sent').length, 1);
+  });
+  it('ancienne table (agent obligatoire) : migree sans perdre la montre', () => {
+    const db = openDb(':memory:');
+    db.exec(AGENT_SCHEMA);
+    db.exec('DROP TABLE IF EXISTS agent_watch');
+    db.exec('CREATE TABLE agent_watch (imei TEXT PRIMARY KEY, label TEXT NOT NULL, username TEXT NOT NULL, created_at INTEGER NOT NULL, created_by TEXT NOT NULL, last_seen_at INTEGER, battery INTEGER, lat REAL, lon REAL, fix_at INTEGER, fix_valid INTEGER, last_sos_at INTEGER)');
+    db.prepare("INSERT INTO agent_watch (imei, label, username, created_at, created_by) VALUES ('8800000015', 'Vieille', 'moussa', 5, 'admin')").run();
+    const engine = createEngine(db, () => {}, () => T0);
+    const w = createWatches({ db, engine, agents: { sos: () => ({ incidentId: 1 }) } as never, now: () => T0 });
+    assert.equal(w.list()[0].label, 'Vieille');
+    assert.equal(w.list()[0].username, 'moussa');
+    assert.equal(w.update('admin', IMEI, { username: null }).username, null);
   });
 });

@@ -2,6 +2,7 @@ import { createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Express, Request } from 'express';
+import { AGENT_SCHEMA } from './agents.ts';
 import type { Agents } from './agents.ts';
 import type { Engine } from './engine.ts';
 import { PsimError } from './errors.ts';
@@ -121,8 +122,10 @@ export function isSosStatus(status: number): boolean {
 export interface WatchView {
   imei: string;
   label: string;
-  username: string;
-  displayName: string;
+  /** Agent a qui la montre est affectee, ou null (montre libre : son SOS est quand meme traite). */
+  username: string | null;
+  displayName: string | null;
+  assignedAt: number | null;
   online: boolean;
   lastSeenAt: number | null;
   battery: number | null;
@@ -147,22 +150,6 @@ export interface WatchesDeps {
   now?: () => number;
 }
 
-export const WATCH_SCHEMA = `
-CREATE TABLE IF NOT EXISTS agent_watch (
-  imei TEXT PRIMARY KEY,
-  label TEXT NOT NULL,
-  username TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  created_by TEXT NOT NULL,
-  last_seen_at INTEGER,
-  battery INTEGER,
-  lat REAL,
-  lon REAL,
-  fix_at INTEGER,
-  fix_valid INTEGER,
-  last_sos_at INTEGER
-);
-`;
 
 type Row = Record<string, unknown>;
 
@@ -173,7 +160,21 @@ const SAMPLE_LEN = 120;
 export function createWatches(deps: WatchesDeps) {
   const { db, engine, agents } = deps;
   const now = deps.now ?? Date.now;
-  db.exec(WATCH_SCHEMA);
+  // La table est creee avec celles des agents (AGENT_SCHEMA). Ancienne forme : agent obligatoire (username NOT NULL), sans date d'affectation.
+  const cols = db.prepare('PRAGMA table_info(agent_watch)').all() as { name: string; notnull: number }[];
+  if (cols.length > 0 && (cols.find((c) => c.name === 'username')?.notnull === 1 || !cols.some((c) => c.name === 'assigned_at'))) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('ALTER TABLE agent_watch RENAME TO agent_watch_old');
+      db.exec(AGENT_SCHEMA.match(/CREATE TABLE IF NOT EXISTS agent_watch \([\s\S]*?\);/)![0]);
+      db.exec('INSERT INTO agent_watch (imei, label, username, assigned_at, created_at, created_by, last_seen_at, battery, lat, lon, fix_at, fix_valid, last_sos_at) SELECT imei, label, username, created_at, created_at, created_by, last_seen_at, battery, lat, lon, fix_at, fix_valid, last_sos_at FROM agent_watch_old');
+      db.exec('DROP TABLE agent_watch_old');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
   const audit = (actor: string, action: string, details?: string) => engine.audit(actor, action, details ? { details } : undefined);
   const seen = new Map<string, SeenWatch>();
 
@@ -199,12 +200,14 @@ export function createWatches(deps: WatchesDeps) {
 
   function view(r: Row): WatchView {
     const seen = r.last_seen_at as number | null;
-    const profile = db.prepare('SELECT display_name FROM agent_profile WHERE username = ?').get(r.username as string) as Row | undefined;
+    const username = (r.username as string | null) ?? null;
+    const profile = username === null ? undefined : (db.prepare('SELECT display_name FROM agent_profile WHERE username = ?').get(username) as Row | undefined);
     return {
       imei: r.imei as string,
       label: r.label as string,
-      username: r.username as string,
-      displayName: (profile?.display_name as string | undefined) ?? (r.username as string),
+      username,
+      displayName: username === null ? null : ((profile?.display_name as string | undefined) ?? username),
+      assignedAt: (r.assigned_at as number | null) ?? null,
       online: seen !== null && now() - seen < ONLINE_MS,
       lastSeenAt: seen,
       battery: (r.battery as number | null) ?? null,
@@ -215,18 +218,45 @@ export function createWatches(deps: WatchesDeps) {
 
   const list = (): WatchView[] => (db.prepare('SELECT * FROM agent_watch ORDER BY label COLLATE NOCASE').all() as Row[]).map(view);
 
+  /** Agent designe par la saisie : absent, vide ou null = aucun (montre libre) ; sinon un profil d'agent existant. */
+  function agentOf(value: unknown): string | null {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' || !db.prepare('SELECT 1 AS x FROM agent_profile WHERE username = ?').get(value)) throw new PsimError(400, 'Agent inconnu');
+    return value;
+  }
+
+  /** Renomme la montre et/ou l'affecte a un agent (`username`: un agent, ou null pour la liberer). Une affectation est datee et journalisee. */
+  function update(actor: string, imei: string, input: unknown): WatchView {
+    const row = db.prepare('SELECT * FROM agent_watch WHERE imei = ?').get(imei) as Row | undefined;
+    if (!row) throw new PsimError(404, 'Montre introuvable');
+    const b = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
+    if (b.label === undefined && !('username' in b)) throw new PsimError(400, 'Rien a modifier');
+    let label = row.label as string;
+    if (b.label !== undefined) {
+      label = typeof b.label === 'string' ? normalizeName(b.label) : '';
+      if (label.length < 1 || label.length > MAX_LABEL || hasForbiddenChar(label)) throw new PsimError(400, `Nom de la montre : 1 a ${MAX_LABEL} caracteres`);
+    }
+    const before = (row.username as string | null) ?? null;
+    const after = 'username' in b ? agentOf(b.username) : before;
+    const name = (u: string | null) => (u === null ? 'aucun agent' : `agent ${u}`);
+    db.prepare('UPDATE agent_watch SET label = ?, username = ?, assigned_at = ? WHERE imei = ?').run(label, after, after === before ? ((row.assigned_at as number | null) ?? null) : after === null ? null : now(), imei);
+    if (label !== row.label) audit(actor, 'agent_watch_renamed', `montre « ${row.label as string} » devient « ${label} »`);
+    if (after !== before) audit(actor, 'agent_watch_assigned', `montre « ${label} » : ${name(before)} -> ${name(after)}`);
+    return view(db.prepare('SELECT * FROM agent_watch WHERE imei = ?').get(imei) as Row);
+  }
+
   function enrol(actor: string, input: unknown): WatchView {
     const b = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
     if (typeof b.imei !== 'string' || !IMEI.test(b.imei.trim())) throw new PsimError(400, 'IMEI : 8 a 20 chiffres');
     const imei = b.imei.trim();
     const label = typeof b.label === 'string' ? normalizeName(b.label) : '';
     if (label.length < 1 || label.length > MAX_LABEL || hasForbiddenChar(label)) throw new PsimError(400, `Nom de la montre : 1 a ${MAX_LABEL} caracteres`);
-    if (typeof b.username !== 'string' || !db.prepare('SELECT 1 AS x FROM agent_profile WHERE username = ?').get(b.username)) throw new PsimError(400, 'Agent inconnu');
+    const username = agentOf(b.username);
     if (db.prepare('SELECT 1 AS x FROM agent_watch WHERE imei = ?').get(imei)) throw new PsimError(409, 'Cette montre est deja enrolee');
     if ((db.prepare('SELECT COUNT(*) AS n FROM agent_watch').get() as { n: number }).n >= MAX_WATCHES) throw new PsimError(409, `${MAX_WATCHES} montres au plus`);
-    db.prepare('INSERT INTO agent_watch (imei, label, username, created_at, created_by) VALUES (?, ?, ?, ?, ?)').run(imei, label, b.username, now(), actor);
+    db.prepare('INSERT INTO agent_watch (imei, label, username, assigned_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?)').run(imei, label, username, username === null ? null : now(), now(), actor);
     seen.delete(imei);
-    audit(actor, 'agent_watch_created', `montre « ${label} » (agent ${b.username})`);
+    audit(actor, 'agent_watch_created', `montre « ${label} » (${username === null ? 'non affectee' : `agent ${username}`})`);
     return view(db.prepare('SELECT * FROM agent_watch WHERE imei = ?').get(imei) as Row);
   }
 
@@ -271,7 +301,15 @@ export function createWatches(deps: WatchesDeps) {
         const fresh = db.prepare('SELECT lat, lon, fix_at FROM agent_watch WHERE imei = ?').get(f.imei) as Row;
         const gps = fresh.lat === null ? null : { lat: fresh.lat as number, lon: fresh.lon as number, at: fresh.fix_at as number };
         try {
-          agents.sos(row.username as string, 0, { clientId: `watch-${f.imei}-${Math.floor(t / SOS_DEDUP_MS)}`, phoneAt: t, discreet: false }, false, { label: row.label as string, gps });
+          const input = { clientId: `watch-${f.imei}-${Math.floor(t / SOS_DEDUP_MS)}`, phoneAt: t, discreet: false };
+          const source = { imei: f.imei, label: row.label as string, gps };
+          try {
+            agents.sos((row.username as string | null) ?? null, 0, input, false, source);
+          } catch (err) {
+            // Agent affecte disparu (profil supprime) : le SOS part quand meme, comme celui d'une montre libre.
+            if (row.username === null || !(err instanceof PsimError) || err.status >= 500) throw err;
+            agents.sos(null, 0, input, false, source);
+          }
           db.prepare('UPDATE agent_watch SET last_sos_at = ? WHERE imei = ?').run(t, f.imei);
         } catch (err) {
           // Pas de reponse : la montre repete son alarme, et le SOS reste a faire.
@@ -324,13 +362,14 @@ export function createWatches(deps: WatchesDeps) {
     app.get('/api/watches', ctx.staff, (_req, res) => void res.set('Cache-Control', 'no-store').json(list()));
     app.get('/api/watches/unknown', ctx.adminOnly, (_req, res) => void res.set('Cache-Control', 'no-store').json(unknown()));
     app.post('/api/watches', ctx.adminOnly, small, (req: Request, res) => void res.status(201).json(enrol(ctx.actorOf(req), req.body)));
+    app.patch('/api/watches/:imei', ctx.adminOnly, small, (req: Request, res) => void res.json(update(ctx.actorOf(req), String(req.params.imei), req.body)));
     app.delete('/api/watches/:imei', ctx.adminOnly, (req, res) => {
       remove(ctx.actorOf(req), String(req.params.imei));
       res.json({ ok: true });
     });
   }
 
-  return { list, unknown, enrol, remove, handle, listen, mount };
+  return { list, unknown, enrol, update, remove, handle, listen, mount };
 }
 
 export type Watches = ReturnType<typeof createWatches>;

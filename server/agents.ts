@@ -112,6 +112,21 @@ CREATE TABLE IF NOT EXISTS agent_dispatch (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agent_dispatch_by_incident ON agent_dispatch(incident_id, username);
+CREATE TABLE IF NOT EXISTS agent_watch (
+  imei TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  username TEXT,
+  assigned_at INTEGER,
+  created_at INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  last_seen_at INTEGER,
+  battery INTEGER,
+  lat REAL,
+  lon REAL,
+  fix_at INTEGER,
+  fix_valid INTEGER,
+  last_sos_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS agent_sos (
   client_id TEXT PRIMARY KEY,
   username TEXT NOT NULL,
@@ -123,6 +138,7 @@ CREATE TABLE IF NOT EXISTS agent_sos (
 
 /** SOS venu d'une montre connectee (voir watches.ts) : libelle de la montre et dernier point GPS connu. */
 export interface WatchSource {
+  imei: string;
   label: string;
   gps: { lat: number; lon: number; at: number } | null;
 }
@@ -219,7 +235,7 @@ const hashPin = (pin: string, salt: string): string => scryptSync(pin, salt, 64)
 const clipDetail = (text: string): string => normalizeName(text.replace(/[\u0000-\u001f\u007f-\u009f\p{Zl}\p{Zp}\p{Cf}]/gu, ' ')).slice(0, 300);
 
 /** Detecteurs virtuels des agents : `A-<identifiant>` d'un profil, `A-phone-<n°>` d'un telephone appaire (condition sur `d.id`). */
-const VIRTUAL_AGENT_SQL = "d.id IN (SELECT 'A-' || username FROM agent_profile UNION SELECT 'A-phone-' || id FROM agent_phone)";
+const VIRTUAL_AGENT_SQL = "d.id IN (SELECT 'A-' || username FROM agent_profile UNION SELECT 'A-phone-' || id FROM agent_phone UNION SELECT 'A-watch-' || imei FROM agent_watch)";
 /**
  * Detecteurs virtuels des circuits de ronde : `P-<n° de circuit>` (condition sur `d.id`). Chiffres seulement, SANS zero devant : les
  * circuits sont numerotes depuis 1 (patrols.ts : `P-${id}`), alors qu'un detecteur du site peut s'appeler `P-01`.
@@ -869,7 +885,7 @@ export function createAgents(deps: AgentsDeps) {
     const known = db.prepare('SELECT username, incident_id FROM agent_sos WHERE client_id = ?').get(clientId) as Row | undefined;
     if (known) {
       const previous = known.username as string;
-      const incidentId = (known.incident_id as number | null) ?? incidentOfDetector(previous.startsWith('phone-') ? `A-${previous}` : detectorId(previous));
+      const incidentId = (known.incident_id as number | null) ?? incidentOfDetector(previous.startsWith('phone-') || previous.startsWith('watch-') ? `A-${previous}` : detectorId(previous));
       if (incidentId === null) throw new PsimError(503, 'SOS non enregistre : nouvel essai necessaire');
       return { incidentId };
     }
@@ -889,6 +905,15 @@ export function createAgents(deps: AgentsDeps) {
       who = `Agent ${profile.display_name as string}${watch ? ` (montre ${watch.label})` : ''}`;
       if (viaLogin) where += ', session terminee';
       if (watch?.gps) where += `, GPS ${watch.gps.lat.toFixed(5)},${watch.gps.lon.toFixed(5)} (il y a ${Math.max(0, Math.floor((t - watch.gps.at) / MIN))} min)`;
+    } else if (watch) {
+      // Montre sans agent affecte : son propre detecteur virtuel `A-watch-<imei>`, visible de tous les agents comme tout SOS.
+      id = `A-watch-${watch.imei}`;
+      const name = clipDetail(`Montre ${watch.label}`).slice(0, MAX_NAME);
+      if (!engine.getDevice(id)) engine.createDevice('systeme', { id, kind: 'detector', name, zone: '', category: 'people', heartbeatS: 0 });
+      else if (engine.getDevice(id)?.name !== name) engine.updateDevice('systeme', id, { name });
+      who = `Montre ${watch.label}`;
+      where = 'montre non affectee a un agent';
+      if (watch.gps) where += `, GPS ${watch.gps.lat.toFixed(5)},${watch.gps.lon.toFixed(5)} (il y a ${Math.max(0, Math.floor((t - watch.gps.at) / MIN))} min)`;
     } else {
       id = ensurePhoneDetector(phoneId, phoneRow(phoneId).label as string);
       who = `Telephone ${phoneRow(phoneId).label as string}`;
@@ -905,7 +930,7 @@ export function createAgents(deps: AgentsDeps) {
     engine.handleDetectorMessage(id, { event: 'sos', detail, msgId: clientId });
     const incidentId = incidentOfDetector(id);
     if (incidentId === null) throw new PsimError(503, 'SOS non enregistre : nouvel essai necessaire'); // rien n'est memorise : le telephone recommence
-    const sender = username ?? `phone-${phoneId}`;
+    const sender = username ?? (watch ? `watch-${watch.imei}` : `phone-${phoneId}`);
     db.prepare('INSERT INTO agent_sos (client_id, username, incident_id, phone_at, server_at) VALUES (?, ?, ?, ?, ?)').run(clientId, sender, incidentId, Math.round(phoneAt ?? t), t);
     audit(username ?? 'systeme', 'sos_sent', { incidentId, deviceId: id, details: `${watch ? `montre « ${watch.label} »` : `telephone n°${phoneId}`}${username === null ? ', agent non identifie' : viaLogin ? ', session terminee' : ''}${discreet ? ', mode discret' : ''}` });
     return { incidentId };
