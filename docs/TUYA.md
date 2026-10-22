@@ -28,9 +28,18 @@ Selon la notice du détecteur :
 4. Onglet *Devices* → *Link App Account* → *Add App Account* : scanner le QR code avec l'application Smart Life (*Moi* → icône de scan). Les détecteurs apparaissent alors dans la liste ; noter la colonne **Device ID** de chacun.
 5. Onglet *Overview* du projet : relever l'**Access ID / Client ID** et l'**Access Secret / Client Secret**.
 
-## 3. Régler le PSIM
+## 3. Régler le compte Tuya dans le PSIM
 
-Dans le fichier `.env` (ou `.env.production`) du serveur :
+**Depuis l'interface (recommandé)** : administrateur → *Équipements et plan* → panneau **Capteurs Tuya / Smart Life**.
+
+1. Saisir l'**Access ID**, l'**Access Secret** et le **centre de données** (`eu` pour l'Afrique) du projet Tuya.
+2. **Tester la connexion** : le PSIM obtient un jeton, puis compte les appareils des comptes Smart Life liés au projet. Rien n'est enregistré par un essai.
+3. **Enregistrer le compte** : pris en compte tout de suite, sans redémarrage.
+4. **Rechercher mes appareils Tuya** : liste les appareils du compte (nom, Device ID, type, en ligne). Pour un capteur reconnu, **Ajouter au PSIM** crée le détecteur (identifiant, nom, zone) avec la bonne catégorie et le relie à l'appareil.
+
+Le secret est **chiffré** en base (AES-256-GCM, clé hors base : `data/secret.key` ou `PSIM_SECRET_KEY`), n'est jamais renvoyé à l'écran ni écrit dans le journal ; l'Access ID et la région, eux, sont visibles. Le journal d'audit note qui a changé le compte. Perdre la clé de chiffrement rend le secret illisible : l'écran le signale, il suffit de le ressaisir. *Retirer le compte* efface la ligne en base.
+
+**Par le fichier `.env`** (ou `.env.production`) : toujours possible, notamment sans clé de chiffrement ; redémarrer le PSIM ensuite. Le compte saisi dans l'interface **l'emporte** sur celui du `.env` ; le retirer rend la main au `.env`.
 
 ```
 PSIM_TUYA_ACCESS_ID=<Access ID du projet>
@@ -38,14 +47,16 @@ PSIM_TUYA_ACCESS_SECRET=<Access Secret du projet>
 PSIM_TUYA_REGION=eu
 ```
 
-`PSIM_TUYA_REGION` : `eu` (Europe centrale, Afrique comprise), `eu-w` (Europe de l'Ouest), `us` (Amérique de l'Ouest), `us-e` (Amérique de l'Est), `in` (Inde), `sg` (Singapour), `cn` (Chine). C'est le centre de données choisi à la création du projet. Redémarrer le PSIM.
-
-Le secret ne quitte jamais le serveur : il n'est ni en base, ni dans l'interface, ni dans les journaux.
+`region` : `eu` (Europe centrale, Afrique comprise), `eu-w` (Europe de l'Ouest), `us` (Amérique de l'Ouest), `us-e` (Amérique de l'Est), `in` (Inde), `sg` (Singapour), `cn` (Chine). C'est le centre de données choisi à la création du projet.
 
 ## 4. Déclarer chaque détecteur dans le PSIM
 
+**Voie rapide** : panneau *Capteurs Tuya / Smart Life* → *Rechercher mes appareils Tuya* → *Ajouter au PSIM* (voir plus haut). Une supervision de 300 s est posée automatiquement.
+
+**À la main** :
+
 1. Interface administrateur → *Équipements et plan* → ajouter un **détecteur**, catégorie **Incendie**, avec un nom, une zone et sa place sur le plan.
-2. Dans son éditeur, section **Détecteur de fumée WiFi (Smart Life)** : coller le **Device ID** Tuya.
+2. Cliquer ce détecteur dans le plan ou l'inventaire : dans son éditeur, section **Détecteur de fumée WiFi (Smart Life)** (« Capteur WiFi Tuya » pour les autres catégories) : coller le **Device ID** Tuya.
 3. **Tester la lecture** : le PSIM lit l'appareil une fois et affiche les données reçues (`smoke_sensor_status`, batterie…). Rien n'est envoyé au moteur : un essai n'ouvre jamais d'incident.
 4. **Enregistrer la source**. Une supervision de 300 s est posée automatiquement.
 5. **Recette** : appuyer 2 s sur **TEST** sur le détecteur (déclenche sirène et alarme). L'incident doit apparaître dans le PSIM dans la minute.
@@ -65,7 +76,7 @@ Données de fumée reconnues : `smoke_sensor_status`, `smoke_sensor_state`, `smo
 
 ## Dépannage
 
-- **« Access ID ou Access Secret incorrect »** : clés mal copiées, ou mauvaise région (`PSIM_TUYA_REGION`).
+- **« Access ID ou Access Secret incorrect »** / **« Access ID inconnu de Tuya »** : clés mal copiées, ou mauvaise région.
 - **« permission refusée »** / **« service API non souscrit »** : souscrire aux services API du projet (étape 2.3) et lier le compte Smart Life (étape 2.4).
 - **« appareil introuvable dans le compte Tuya »** : mauvais Device ID, ou compte Smart Life pas lié au projet.
 - **Abonnement d'essai expiré** : le renouveler dans la console Tuya (les essais gratuits ont une durée limitée).

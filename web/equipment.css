@@ -25,6 +25,16 @@
   .equip-panels { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'editor' 'add' 'floors'; grid-template-rows: none; }
 }
 
+/* Capteurs Tuya / Smart Life : compte du site, puis appareils découverts (tuyaaccount.js). */
+.equip-tuya .panel-body { display: grid; gap: var(--s3); min-width: 0; }
+.tuya-panel { display: grid; gap: var(--s3); min-width: 0; }
+.tuya-sub { margin: var(--s2) 0 0; font-size: var(--fs-md, 1rem); }
+.tuya-results { min-width: 0; }
+.tuya-devices code { overflow-wrap: anywhere; }
+.tuya-linked { display: inline-flex; align-items: center; gap: var(--s1); color: var(--ok-ink); font-weight: 600; }
+.tuya-create { display: grid; gap: var(--s2); min-width: 14rem; }
+.tuya-create-fields { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+
 /* L'éditeur ramené à l'écran (choix dans l'inventaire) s'arrête sous la barre du haut, collante. */
 .equip-editor { scroll-margin-top: calc(var(--topbar-h, 68px) + var(--s4)); }
 @media (max-width: 760px) { .equip-editor { scroll-margin-top: 120px; } }

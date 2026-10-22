@@ -308,7 +308,8 @@ dahua.reload();
 const tuya = createTuya({
   db,
   engine,
-  account: config.tuya.accessId ? { accessId: config.tuya.accessId, accessSecret: config.tuya.accessSecret, baseUrl: config.tuya.baseUrl } : null,
+  account: config.tuya.accessId ? { accessId: config.tuya.accessId, accessSecret: config.tuya.accessSecret, baseUrl: config.tuya.baseUrl, region: config.tuya.region } : null,
+  secretKey,
   pollS: config.tuya.pollS,
 });
 tuya.reload();

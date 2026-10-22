@@ -1,6 +1,7 @@
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { TUYA_REGIONS } from './tuyaregions.ts';
 
 const env = process.env;
 
@@ -133,16 +134,7 @@ export function serviceUrls(notify: typeof config.notify): { name: string; url: 
   ];
 }
 
-/** Centres de donnees du cloud Tuya (le projet Tuya en choisit un a sa creation ; l'Afrique releve de « eu »). */
-export const TUYA_REGIONS: Record<string, string> = {
-  eu: 'https://openapi.tuyaeu.com', // Europe centrale (Afrique comprise)
-  'eu-w': 'https://openapi-weaz.tuyaeu.com', // Europe de l'Ouest
-  us: 'https://openapi.tuyaus.com', // Amerique de l'Ouest
-  'us-e': 'https://openapi-ueaz.tuyaus.com', // Amerique de l'Est
-  in: 'https://openapi.tuyain.com', // Inde
-  sg: 'https://openapi-sg.iotbing.com', // Singapour
-  cn: 'https://openapi.tuyacn.com', // Chine
-};
+export { TUYA_REGIONS };
 
 /** Adresse de l'API de l'assistant : https partout, ou http vers cette machine seulement (faux service d'essai). */
 function assistApiUrl(): string {

@@ -28,6 +28,7 @@ import { loadSystem } from './system.js';
 import { initNotifications, loadNotifStatus } from './notifications.js';
 import { renderAdmin } from './equipment.js';
 import { loadActuatorsAdmin } from './commands.js';
+import { loadTuyaPanel } from './tuyaaccount.js';
 
 // ---------------------------------------------------------------- thème (Jour, Nuit, Automatique)
 
@@ -277,6 +278,7 @@ function enter(view) {
     renderPlan();
     renderAdmin();
     loadActuatorsAdmin(); // commandes des equipements (sirenes, relais, gaches...)
+    loadTuyaPanel(); // compte Tuya et appareils Smart Life
   } else if (view === 'cameras') {
     $('cameras-video-slot').append(videoPanel);
     renderWall();

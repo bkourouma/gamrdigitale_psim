@@ -1,7 +1,7 @@
 /**
  * Source d'un détecteur : un capteur WiFi Tuya / Smart Life (fumée, contact de porte ou fenêtre, mouvement, fuite d'eau,
  * température, gaz, monoxyde de carbone, bouton SOS). Le PSIM lit son état dans le cloud Tuya (le compte Tuya est réglé
- * une fois pour tout le site, dans le fichier .env du serveur) ; ici, on indique l'identifiant de l'appareil et, si besoin,
+ * une fois pour tout le site, dans le panneau « Capteurs Tuya », ou dans le fichier .env du serveur) ; ici, on indique l'identifiant de l'appareil et, si besoin,
  * le type de capteur. Un essai lit l'appareil une fois et montre ce que le cloud en dit, avant d'enregistrer.
  * Seul le détecteur de fumée est validé avec un appareil réel : les autres types sont « à qualifier » (voir docs/TUYA.md).
  */
@@ -170,7 +170,7 @@ export function buildTuyaSource(d) {
               'p',
               { class: 'notice is-warning' },
               icon('state-warning'),
-              h('span', { text: 'Le compte Tuya n’est pas encore réglé sur le serveur : renseignez PSIM_TUYA_ACCESS_ID et PSIM_TUYA_ACCESS_SECRET dans le fichier .env, puis redémarrez le PSIM (voir docs/TUYA.md).' }),
+              h('span', { text: 'Le compte Tuya n’est pas encore réglé : renseignez l’Access ID et l’Access Secret dans le panneau « Capteurs Tuya / Smart Life » plus bas dans cet écran (voir docs/TUYA.md).' }),
             ),
         h(
           'div',

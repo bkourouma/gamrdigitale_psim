@@ -48,10 +48,19 @@ CREATE TABLE IF NOT EXISTS detector_source (
   http_port INTEGER NOT NULL DEFAULT 80
 );
 -- Source d'un detecteur de fumee WiFi Tuya / Smart Life : l'identifiant de l'appareil dans le cloud Tuya (voir server/tuya.ts).
--- Les cles du compte Tuya restent dans le .env, jamais en base.
+-- Les cles du compte Tuya viennent du .env, ou de l'ecran « Capteurs Tuya » (table tuya_account).
 CREATE TABLE IF NOT EXISTS tuya_source (
   device_id TEXT PRIMARY KEY REFERENCES device(id) ON DELETE CASCADE,
   tuya_id TEXT NOT NULL UNIQUE
+);
+-- Compte Tuya saisi dans l'interface (une seule ligne). Le secret est chiffre (AES-256-GCM, cle hors base : server/secrets.ts).
+-- Il l'emporte sur le .env tant qu'il existe ; le supprimer rend la main au .env.
+CREATE TABLE IF NOT EXISTS tuya_account (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  access_id TEXT NOT NULL,
+  secret TEXT NOT NULL,
+  region TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 -- Source video reelle d'une camera. Pas de ligne = camera simulee.
 -- Le mot de passe est chiffre (AES-256-GCM, cle hors base) : voir server/secrets.ts.

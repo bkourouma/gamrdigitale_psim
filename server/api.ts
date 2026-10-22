@@ -1025,15 +1025,35 @@ export function createApp(deps: ApiDeps) {
   });
   // Essai : lit l'appareil une fois dans le cloud Tuya (un essai a la fois ; chaque essai consomme un appel du forfait Tuya).
   let tuyaTesting = false;
-  app.post('/api/tuya/test', adminOnly, json, async (req, res) => {
+  const tuyaOnce = async <T>(run: () => Promise<T>): Promise<T> => {
     if (tuyaTesting) throw new PsimError(429, 'Un essai est deja en cours');
     tuyaTesting = true;
     try {
-      const body = (req.body ?? {}) as { deviceId?: unknown; sensorType?: unknown; detectorId?: unknown };
-      res.json(await deps.tuya.test(body.deviceId, body.sensorType, body.detectorId));
+      return await run();
     } finally {
       tuyaTesting = false;
     }
+  };
+  app.post('/api/tuya/test', adminOnly, json, async (req, res) => {
+    const body = (req.body ?? {}) as { deviceId?: unknown; sensorType?: unknown; detectorId?: unknown };
+    res.json(await tuyaOnce(() => deps.tuya.test(body.deviceId, body.sensorType, body.detectorId)));
+  });
+  // Compte Tuya du site (Access ID, secret, region), saisi dans l'interface. Le secret n'est jamais renvoye.
+  app.get('/api/tuya/account', adminOnly, (_req, res) => {
+    res.json(deps.tuya.accountView());
+  });
+  app.put('/api/tuya/account', adminOnly, json, (req, res) => {
+    res.json(deps.tuya.saveAccount(actorOf(req), (req.body ?? {}) as Record<string, unknown>));
+  });
+  app.delete('/api/tuya/account', adminOnly, (req, res) => {
+    res.json(deps.tuya.clearAccount(actorOf(req)));
+  });
+  app.post('/api/tuya/account/test', adminOnly, json, async (req, res) => {
+    res.json(await tuyaOnce(() => deps.tuya.testAccount((req.body ?? {}) as Record<string, unknown>)));
+  });
+  // Appareils Tuya des comptes Smart Life lies au projet (pour retrouver un Device ID et creer le detecteur d'un clic).
+  app.get('/api/tuya/devices', adminOnly, async (_req, res) => {
+    res.json(await tuyaOnce(() => deps.tuya.discover()));
   });
   let discovering = false;
   app.get('/api/onvif/discover', adminOnly, async (_req, res) => {

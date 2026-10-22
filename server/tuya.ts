@@ -23,6 +23,8 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Engine } from './engine.ts';
 import { PsimError } from './errors.ts';
+import { seal, unseal } from './secrets.ts';
+import { TUYA_REGIONS, TUYA_REGION_LABELS } from './tuyaregions.ts';
 import { needsScales, readSensor, resolveSensorType, scalesFromSpecifications, SENSOR_SPECS, SENSOR_TYPES, sensorCatalog, TUYA_PSIM_CATEGORIES } from './tuyasensors.ts';
 import type { SensorReading, SensorType } from './tuyasensors.ts';
 import type { DeviceCategory } from './types.ts';
@@ -119,9 +121,10 @@ export class TuyaError extends Error {
 
 const FRIENDLY: Record<number, string> = {
   1004: "signature refusee : Access ID ou Access Secret incorrect (ou region du centre de donnees differente)",
+  2009: "Access ID inconnu de Tuya : verifier l'Access ID (onglet « Overview » du projet) et la region du centre de donnees",
   1106: 'permission refusee : lier le compte Smart Life au projet Tuya et souscrire aux services API du projet',
   28841002: "service API non souscrit au projet Tuya (onglet « Service API » du projet)",
-  28841105: "le compte du projet n'a pas acces a cette region : verifier PSIM_TUYA_REGION",
+  28841105: "le compte du projet n'a pas acces a cette region : verifier la region du centre de donnees",
   2406: "l'abonnement d'essai du projet Tuya est expire : le renouveler dans la console Tuya",
 };
 
@@ -240,7 +243,50 @@ export function createTuyaClient(deps: TuyaClientDeps) {
     return scalesFromSpecifications(await call('GET', `/v1.0/devices/${id}/specifications`, {}, true));
   }
 
-  return { devices, specifications };
+  /**
+   * Tous les appareils des comptes Smart Life lies au projet (par pages de 50, 10 pages au plus). C'est la liste que montre
+   * l'onglet « Devices » de la console Tuya : on y retrouve le Device ID sans quitter le PSIM.
+   */
+  async function discover(): Promise<TuyaListed[]> {
+    const out: TuyaListed[] = [];
+    let lastRowKey = '';
+    for (let page = 0; page < 10; page++) {
+      const query: Record<string, string> = { size: '50' };
+      if (lastRowKey) query.last_row_key = lastRowKey;
+      const result = (await call('GET', '/v1.0/iot-01/associated-users/devices', query, true)) as { devices?: unknown; has_more?: unknown; last_row_key?: unknown } | null;
+      const list = Array.isArray(result?.devices) ? (result.devices as Record<string, unknown>[]) : [];
+      for (const d of list) {
+        if (!d || typeof d.id !== 'string' || !TUYA_ID.test(d.id)) continue;
+        out.push({
+          id: d.id,
+          name: typeof d.name === 'string' ? d.name.slice(0, 80) : '',
+          category: typeof d.category === 'string' ? d.category.slice(0, 20) : null,
+          productName: typeof d.product_name === 'string' ? d.product_name.slice(0, 80) : null,
+          online: typeof d.online === 'boolean' ? d.online : null,
+        });
+      }
+      const next = typeof result?.last_row_key === 'string' ? result.last_row_key : '';
+      if (result?.has_more !== true || !next || !/^[A-Za-z0-9_.=-]{1,200}$/.test(next)) break;
+      lastRowKey = next;
+    }
+    return out;
+  }
+
+  /** Obtient un jeton : prouve que l'Access ID, le secret et la region sont bons (aucun appareil n'est lu). */
+  async function checkToken(): Promise<void> {
+    await accessToken();
+  }
+
+  return { devices, specifications, discover, checkToken };
+}
+
+/** Un appareil vu dans les comptes Smart Life lies au projet Tuya. */
+export interface TuyaListed {
+  id: string;
+  name: string;
+  category: string | null;
+  productName: string | null;
+  online: boolean | null;
 }
 
 export type TuyaClient = ReturnType<typeof createTuyaClient>;
@@ -280,8 +326,12 @@ export interface TuyaSourceView {
 export interface TuyaDeps {
   db: DatabaseSync;
   engine: Pick<Engine, 'handleDetectorMessage' | 'audit' | 'getDevice'>;
-  /** Absent : compte Tuya non configure (la source ne peut pas etre enregistree). */
-  account: { accessId: string; accessSecret: string; baseUrl: string } | null;
+  /** Compte du fichier .env. Absent : pas de compte (sauf celui saisi dans l'interface, voir `secretKey`). */
+  account: { accessId: string; accessSecret: string; baseUrl: string; region?: string } | null;
+  /** Cle de chiffrement des secrets (server/secrets.ts) : sans elle, le compte ne peut pas etre enregistre depuis l'interface. */
+  secretKey?: Buffer;
+  /** Pour les tests : remplace le reseau pour le client construit ici. */
+  fetch?: typeof fetch;
   pollS: number;
   now?: () => number;
   log?: (message: string) => void;
@@ -293,7 +343,35 @@ export function createTuya(deps: TuyaDeps) {
   const { db, engine } = deps;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((m: string) => console.log(`[tuya] ${m}`));
-  const client = deps.client ?? (deps.account ? createTuyaClient(deps.account) : null);
+  // Compte Tuya actif : celui de l'interface (table tuya_account) l'emporte sur celui du .env.
+  type Account = { accessId: string; accessSecret: string; baseUrl: string };
+  let client: TuyaClient | null = null;
+  let current: Account | null = null;
+  let accountSource: 'ui' | 'env' | null = null;
+  let storedUnreadable = false;
+  const regionOf = (baseUrl: string): string | null => Object.keys(TUYA_REGIONS).find((k) => TUYA_REGIONS[k] === baseUrl) ?? null;
+  function storedAccount(): Account | null {
+    storedUnreadable = false;
+    const row = db.prepare('SELECT access_id, secret, region FROM tuya_account WHERE id = 1').get() as { access_id: string; secret: string; region: string } | undefined;
+    if (!row) return null;
+    const baseUrl = TUYA_REGIONS[row.region];
+    if (deps.secretKey && baseUrl) {
+      try {
+        return { accessId: row.access_id, accessSecret: unseal(deps.secretKey, row.secret), baseUrl };
+      } catch {
+        // cle de chiffrement perdue ou changee : traite plus bas comme « illisible »
+      }
+    }
+    storedUnreadable = true;
+    return null;
+  }
+  function useAccount(): void {
+    const stored = storedAccount();
+    current = stored ?? deps.account ?? null;
+    accountSource = stored ? 'ui' : current ? 'env' : null;
+    client = stored ? createTuyaClient({ ...stored, fetch: deps.fetch }) : (deps.client ?? (current ? createTuyaClient({ ...current, fetch: deps.fetch }) : null));
+  }
+  useAccount();
   const links = new Map<string, Link>();
   let polling = false;
   let stopped = false;
@@ -340,7 +418,7 @@ export function createTuya(deps: TuyaDeps) {
     const list = rows();
     if (list.length === 0) return;
     const ids = list.map((r) => r.device_id);
-    if (!client) return fail(ids, "compte Tuya non configure sur le serveur (PSIM_TUYA_ACCESS_ID et PSIM_TUYA_ACCESS_SECRET)");
+    if (!client) return fail(ids, "compte Tuya non configure (panneau « Capteurs Tuya / Smart Life » de Equipements et plan, ou PSIM_TUYA_ACCESS_ID et PSIM_TUYA_ACCESS_SECRET dans le .env)");
     polling = true;
     try {
       const found = new Map((await client.devices(list.map((r) => r.tuya_id))).map((d) => [d.id, d]));
@@ -404,7 +482,7 @@ export function createTuya(deps: TuyaDeps) {
   }
 
   function needClient(): TuyaClient {
-    if (!client) throw new PsimError(400, "Le compte Tuya n'est pas configure sur le serveur : renseigner PSIM_TUYA_ACCESS_ID et PSIM_TUYA_ACCESS_SECRET dans le fichier .env, puis redemarrer le PSIM (voir docs/TUYA.md)");
+    if (!client) throw new PsimError(400, "Le compte Tuya n'est pas configure : le renseigner dans le panneau « Capteurs Tuya / Smart Life » de Equipements et plan, ou PSIM_TUYA_ACCESS_ID et PSIM_TUYA_ACCESS_SECRET dans le fichier .env (voir docs/TUYA.md)");
     return client;
   }
 
@@ -497,13 +575,113 @@ export function createTuya(deps: TuyaDeps) {
     return { ok, message: `${ok ? 'Appareil lu' : 'Appareil lu, mais'} : ${text}`, name: device.name ? String(device.name).slice(0, 80) : null, online, reading: reading.kind, sensor: reading.sensor, battery: batteryOf(device), data };
   }
 
+  // ---- compte Tuya (panneau « Capteurs Tuya / Smart Life ») ----------------------------------------
+
+  const ACCESS_ID_RE = /^[A-Za-z0-9]{10,40}$/;
+  const SECRET_RE = /^[A-Za-z0-9]{16,64}$/;
+  const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+  /** Le compte a utiliser pour un enregistrement ou un essai : champs saisis, le secret laisse vide gardant celui deja connu pour le meme Access ID. */
+  function resolveAccount(input: Record<string, unknown>): { accessId: string; accessSecret: string; region: string } {
+    const known = storedAccount() ?? current;
+    const accessId = text(input.accessId) || known?.accessId || '';
+    const region = (text(input.region) || (known ? regionOf(known.baseUrl) : null) || 'eu').toLowerCase();
+    if (!ACCESS_ID_RE.test(accessId)) throw new PsimError(400, "Access ID invalide (lettres et chiffres, tel qu'affiche dans l'onglet « Overview » du projet Tuya)");
+    if (!TUYA_REGIONS[region]) throw new PsimError(400, `Region inconnue (${Object.keys(TUYA_REGIONS).join(', ')})`);
+    let accessSecret = text(input.accessSecret);
+    if (!accessSecret) {
+      if (!known || known.accessId !== accessId) throw new PsimError(400, "Saisissez l'Access Secret du projet Tuya");
+      accessSecret = known.accessSecret;
+    } else if (!SECRET_RE.test(accessSecret)) {
+      throw new PsimError(400, "Access Secret invalide (lettres et chiffres, tel qu'affiche dans l'onglet « Overview » du projet Tuya)");
+    }
+    return { accessId, accessSecret, region };
+  }
+
+  /** Etat du compte pour l'interface. Le secret n'en fait jamais partie. */
+  function accountView() {
+    return {
+      source: accountSource,
+      accessId: current?.accessId ?? null,
+      region: current ? regionOf(current.baseUrl) : null,
+      regions: Object.keys(TUYA_REGIONS).map((id) => ({ id, label: TUYA_REGION_LABELS[id] ?? id })),
+      canStore: Boolean(deps.secretKey),
+      unreadable: storedUnreadable,
+      detectors: (db.prepare('SELECT COUNT(*) AS n FROM tuya_source').get() as { n: number }).n,
+    };
+  }
+
+  function saveAccount(actor: string, input: Record<string, unknown>) {
+    if (!deps.secretKey) throw new PsimError(400, 'Cle de chiffrement indisponible : le compte Tuya se regle dans le fichier .env');
+    const a = resolveAccount(input);
+    db.prepare('INSERT INTO tuya_account (id, access_id, secret, region, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET access_id = excluded.access_id, secret = excluded.secret, region = excluded.region, updated_at = excluded.updated_at').run(a.accessId, seal(deps.secretKey, a.accessSecret), a.region, now());
+    scaleCache.clear();
+    useAccount();
+    engine.audit(actor, 'tuya_account_updated', { details: `Access ID ${a.accessId} ; region ${a.region}` });
+    void poll();
+    return accountView();
+  }
+
+  function clearAccount(actor: string) {
+    const res = db.prepare('DELETE FROM tuya_account WHERE id = 1').run();
+    if (Number(res.changes) === 0) throw new PsimError(404, "Aucun compte Tuya enregistre dans l'interface");
+    scaleCache.clear();
+    useAccount();
+    engine.audit(actor, 'tuya_account_removed', { details: accountSource === 'env' ? 'retour au compte du fichier .env' : 'plus de compte Tuya' });
+    return accountView();
+  }
+
+  /** Essai de connexion avec les champs saisis (rien n'est enregistre) : jeton, puis liste des appareils. */
+  async function testAccount(input: Record<string, unknown>): Promise<{ ok: boolean; message: string; deviceCount: number | null }> {
+    const a = resolveAccount(input);
+    const c = createTuyaClient({ accessId: a.accessId, accessSecret: a.accessSecret, baseUrl: TUYA_REGIONS[a.region]!, fetch: deps.fetch });
+    try {
+      await c.checkToken();
+    } catch (err) {
+      return { ok: false, message: err instanceof TuyaError ? err.message : (err as Error).message, deviceCount: null };
+    }
+    try {
+      const n = (await c.discover()).length;
+      return n > 0
+        ? { ok: true, message: `Connexion reussie : ${n} appareil${n > 1 ? 's' : ''} trouve${n > 1 ? 's' : ''} dans les comptes Smart Life lies au projet.`, deviceCount: n }
+        : { ok: true, message: "Connexion reussie, mais aucun appareil : lier le compte Smart Life au projet (console Tuya, onglet « Devices », « Link App Account »).", deviceCount: 0 };
+    } catch (err) {
+      return { ok: true, message: `Connexion reussie (cles valides), mais la liste des appareils n'a pas pu etre lue : ${err instanceof TuyaError ? err.message : (err as Error).message}`, deviceCount: null };
+    }
+  }
+
+  /** Appareils Tuya des comptes Smart Life lies, avec le detecteur du PSIM qui les lit deja et la categorie PSIM proposee. */
+  async function discover() {
+    const c = needClient();
+    let list: TuyaListed[];
+    try {
+      list = await c.discover();
+    } catch (err) {
+      throw new PsimError(502, err instanceof TuyaError ? err.message : (err as Error).message);
+    }
+    const linked = new Map((db.prepare('SELECT tuya_id, device_id FROM tuya_source').all() as { tuya_id: string; device_id: string }[]).map((r) => [r.tuya_id, r.device_id]));
+    return {
+      devices: list.map((d) => {
+        const sensor = d.category ? (SENSOR_TYPES.find((t) => SENSOR_SPECS[t].tuyaCategories.includes(d.category as string)) ?? null) : null;
+        return {
+          ...d,
+          sensor,
+          sensorLabel: sensor ? SENSOR_SPECS[sensor].label : null,
+          qualified: sensor ? SENSOR_SPECS[sensor].qualified : false,
+          psimCategory: sensor ? SENSOR_SPECS[sensor].psimCategories[0]! : null,
+          linkedTo: linked.get(d.id) ?? null,
+        };
+      }),
+    };
+  }
+
   function stop(): void {
     stopped = true;
     clearInterval(timer);
     links.clear();
   }
 
-  return { reload, view, setSource, removeSource, test, poll, stop };
+  return { reload, view, setSource, removeSource, test, poll, stop, accountView, saveAccount, clearAccount, testAccount, discover };
 }
 
 export type TuyaService = ReturnType<typeof createTuya>;
