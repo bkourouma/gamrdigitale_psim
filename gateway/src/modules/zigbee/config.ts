@@ -19,6 +19,11 @@ export interface DeviceSpec {
   humidityMinDelta: number;
   /** Une mesure inchangee est tout de meme renvoyee au bout de ce delai (secondes). */
   repeatEveryS: number;
+  /**
+   * (`smoke` seulement) Le bouton d'essai du detecteur (`test` = true) leve l'alarme comme de la fumee. Utile aux
+   * modeles qui ne publient que `test` pendant un essai (Heiman HS1SA-E-PLUS) : sans cela, l'essai est invisible.
+   */
+  testAsAlarm: boolean;
 }
 
 export interface ZigbeeConfig {
@@ -42,7 +47,7 @@ const BROKER_PROTOCOLS = new Set(['mqtt:', 'mqtts:', 'tcp:', 'tls:', 'ws:', 'wss
 const DAY_S = 24 * 3600;
 
 const TOP_KEYS = new Set(['broker', 'baseTopic', 'devices', 'batteryLowPercent', 'staleAfterS', 'heartbeatEveryS', 'maxAgeS', 'maxPerMinute', 'valueMinDelta', 'humidityMinDelta', 'valueEveryS']);
-const DEVICE_KEYS = new Set(['id', 'kind', 'humidityId', 'minDelta', 'humidityMinDelta', 'repeatEveryS']);
+const DEVICE_KEYS = new Set(['id', 'kind', 'humidityId', 'minDelta', 'humidityMinDelta', 'repeatEveryS', 'testAsAlarm']);
 const BROKER_KEYS = new Set(['url', 'username', 'password']);
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -154,6 +159,10 @@ export function parseConfig(raw: unknown): ZigbeeConfig {
       claimId(entry.humidityId, `${key} (humidite)`);
       humidityId = entry.humidityId;
     }
+    if (entry.testAsAlarm !== undefined) {
+      if (kind !== 'smoke') throw new Error(`${where} : « testAsAlarm » n'a de sens que pour kind « smoke »`);
+      if (typeof entry.testAsAlarm !== 'boolean') throw new Error(`${where} : « testAsAlarm » doit valoir true ou false`);
+    }
     const spec: DeviceSpec = {
       key,
       id: entry.id,
@@ -161,6 +170,7 @@ export function parseConfig(raw: unknown): ZigbeeConfig {
       minDelta: numberOpt(entry, 'minDelta', where, valueMinDelta, 0, 1000),
       humidityMinDelta: numberOpt(entry, 'humidityMinDelta', where, humidityMinDelta, 0, 1000),
       repeatEveryS: numberOpt(entry, 'repeatEveryS', where, valueEveryS, 10, 7 * DAY_S),
+      testAsAlarm: entry.testAsAlarm === true,
     };
     if (humidityId !== undefined) spec.humidityId = humidityId;
     list.push(spec);

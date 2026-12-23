@@ -187,8 +187,12 @@ export function translate(spec: DeviceSpec, t: TrackerState, payload: Record<str
       break;
     }
     case 'smoke': {
-      const v = asBool(payload.smoke);
-      if (v !== undefined) edge('smoke', v, true, (on) => ({ state: on ? 'alarm' : 'normal' }));
+      const smoke = asBool(payload.smoke);
+      // Bouton d'essai : certains detecteurs ne levent que `test`, jamais `smoke` (Heiman HS1SA-E-PLUS).
+      const test = spec.testAsAlarm ? asBool(payload.test) : undefined;
+      if (smoke !== undefined || test !== undefined) {
+        edge('smoke', smoke === true || test === true, true, (on) => ({ state: on ? 'alarm' : 'normal' }));
+      }
       break;
     }
     case 'gas': {

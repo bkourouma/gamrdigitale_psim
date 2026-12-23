@@ -97,6 +97,7 @@ convient (incendie, intrusion, accès, environnement).
 | `devices.<nom>.minDelta` | `valueMinDelta` | Variation minimale de température avant un nouvel envoi. |
 | `devices.<nom>.humidityMinDelta` | `humidityMinDelta` | Idem pour l'humidité. |
 | `devices.<nom>.repeatEveryS` | `valueEveryS` | Délai (s) après lequel une mesure inchangée, ou une alarme toujours active, est renvoyée. |
+| `devices.<nom>.testAsAlarm` | `false` | (`smoke` seulement) Le bouton d'essai du détecteur (`test` = true) lève l'alarme comme de la fumée. Pour les modèles qui ne publient que `test` pendant un essai (Heiman HS1SA-E-PLUS). |
 | `valueMinDelta` | `0.5` | Valeur par défaut de `minDelta` (en °C). |
 | `humidityMinDelta` | `2` | Valeur par défaut (en points d'humidité). |
 | `valueEveryS` | `900` | Valeur par défaut de `repeatEveryS` (15 minutes). |
@@ -123,6 +124,7 @@ Il ne s'abonne jamais à l'ensemble du broker.
 | `temperature` | `temperature` (°C) | `value` (mesure) |
 | `temperature` + `humidityId` | `humidity` (%) | `value` sur l'équipement `humidityId` |
 | `smoke` | `smoke` = true / false | état `alarm` / `normal` |
+| `smoke` + `testAsAlarm` | `test` = true / false (bouton d'essai) | état `alarm` / `normal`, comme la fumée |
 | `gas` | `gas` = true / false | `gas` / `clear` |
 | `co` | `carbon_monoxide` = true / false | `co` / `clear` |
 | `vibration` | `vibration` = true / false ; ou `action` = `vibration`, `tilt`, `drop` | `vibration` / `clear` ; `vibration` |

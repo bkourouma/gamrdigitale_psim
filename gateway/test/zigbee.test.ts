@@ -194,6 +194,24 @@ test('leak : water_leak -> leak / dry', async () => {
   assert.deepEqual(h.for('zb-leak'), [{ event: 'leak' }, { event: 'dry' }]);
 });
 
+test("smoke : le bouton d'essai ne leve l'alarme que si testAsAlarm est demande", async () => {
+  const sans = await setup();
+  sans.dev('fumee', { smoke: false, test: true });
+  sans.dev('fumee', { smoke: false, test: false });
+  assert.deepEqual(sans.for('zb-smoke'), [{ state: 'normal' }]);
+
+  const avec = await setup({ ...BASE_CONFIG, devices: { fumee: { id: 'zb-smoke', kind: 'smoke', testAsAlarm: true } } });
+  avec.dev('fumee', { smoke: false, test: true });
+  avec.dev('fumee', { smoke: false, test: true });
+  avec.dev('fumee', { smoke: false, test: false });
+  avec.dev('fumee', { smoke: true, test: false });
+  avec.dev('fumee', { smoke: false });
+  assert.deepEqual(avec.for('zb-smoke'), [{ state: 'alarm' }, { state: 'normal' }, { state: 'alarm' }, { state: 'normal' }]);
+
+  assert.throws(() => parseConfig({ ...BASE_CONFIG, devices: { porte: { id: 'zb-door', kind: 'contact', testAsAlarm: true } } }), /testAsAlarm/);
+  assert.throws(() => parseConfig({ ...BASE_CONFIG, devices: { fumee: { id: 'zb-smoke', kind: 'smoke', testAsAlarm: 'oui' } } }), /testAsAlarm/);
+});
+
 test('smoke : etat alarm / normal', async () => {
   const h = await setup();
   h.dev('fumee', { smoke: true, battery_low: false, tamper: false });
