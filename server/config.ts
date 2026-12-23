@@ -344,6 +344,8 @@ export const config = {
   confirmWindowS: seconds('PSIM_CONFIRM_WINDOW_S', 60),
   confirmPersistS: seconds('PSIM_CONFIRM_PERSIST_S', 120),
   falseAlarmHintS: seconds('PSIM_FALSE_ALARM_HINT_S', 30),
+  // Nouveau declenchement d'un detecteur dont l'incident est encore ouvert : l'alerte repart, au plus une fois par ce delai (0 = jamais).
+  retriggerS: seconds('PSIM_RETRIGGER_S', 60),
   // Comptes cliquables sur la page de connexion (mots de passe visibles depuis le navigateur).
   // Actif par defaut uniquement en poste local avec les mots de passe de developpement ;
   // PSIM_DEMO_LOGIN=1 / 0 force le choix.

@@ -25,7 +25,7 @@ function setup(grab: (id: string) => Promise<Buffer>, opts: { max?: number; conf
     confirmWindowMs: opts.confirmWindowMs ?? 0,
     onIncidentEvent: (incident: Incident, kind) => {
       hooks.push(`${incident.detectorId}:${kind}`);
-      void snapshots?.capture(incident, kind);
+      if (kind !== 'retriggered') void snapshots?.capture(incident, kind); // comme main.ts : pas d'image sur un nouveau declenchement
     },
   });
   snapshots = createSnapshotService({ db, engine, dataDir, grab, maxPerIncident: opts.max, publishIncident: (id) => void published.push(id) });
@@ -161,7 +161,7 @@ describe("serie d'images a l'ouverture d'un incident", () => {
     db.prepare("UPDATE device SET stream_kind = 'rtsp' WHERE id IN ('C-04', 'C-05')").run();
     const calls: string[] = [];
     let snapshots: ReturnType<typeof createSnapshotService> | undefined;
-    const engine = createEngine(db, () => {}, Date.now, { confirmWindowMs: 0, onIncidentEvent: (incident: Incident, kind) => void snapshots?.capture(incident, kind) });
+    const engine = createEngine(db, () => {}, Date.now, { confirmWindowMs: 0, onIncidentEvent: (incident: Incident, kind) => void (kind !== 'retriggered' && snapshots?.capture(incident, kind)) });
     snapshots = createSnapshotService({
       db,
       engine,

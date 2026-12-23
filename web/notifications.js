@@ -38,6 +38,7 @@ const KIND_LABEL = {
   opened: 'Alarme',
   escalated: 'Alarme aggravée',
   confirmed: 'Alarme confirmée',
+  retriggered: 'Nouveau déclenchement',
   unacked: 'Escalade : non acquittée',
   reminder: 'Rappel',
   silent: 'Détecteur muet',

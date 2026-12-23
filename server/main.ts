@@ -228,12 +228,14 @@ const engine = createEngine(db, publish, Date.now, {
   confirmWindowMs: config.confirmWindowS * 1000,
   persistMs: config.confirmPersistS * 1000,
   hintMs: config.falseAlarmHintS * 1000,
+  retriggerMs: config.retriggerS * 1000,
   // SOS d'agents et rondes manquees : pas de confirmation par persistance ni par voisin (voir EngineOptions.virtualDetector).
   virtualDetector: (id) => virtualDetector?.(id) ?? false,
   // Sur chaque etape d'un incident : le texte part tout de suite, les images en complement des qu'elles
   // sont prises. Tout en tache de fond : rien ne retarde ni ne fait echouer l'alarme.
   onIncidentEvent: (incident, kind) => {
     void notifier?.notifyIncident(incident, kind);
+    if (kind === 'retriggered') return; // nouveau declenchement : le texte seul, les images de l'incident existent deja
     void snapshots?.capture(incident, kind).then((saved) => (saved > 0 ? notifier?.sendImages(incident.id, kind) : undefined));
     if (kind === 'opened') deviceImages?.attachPending(incident); // images d'equipement arrivees juste avant l'alarme
   },

@@ -153,6 +153,93 @@ describe('confirmation par coincidence (detecteur voisin)', () => {
   });
 });
 
+describe('nouveau declenchement sur un incident encore ouvert', () => {
+  const setupRetrigger = (retriggerMs = 60 * S) => {
+    const kinds: string[] = [];
+    const t = setup({ retriggerMs, onIncidentEvent: (_i, kind) => void kinds.push(kind) });
+    return { ...t, kinds, retriggers: () => t.actions().filter((a) => a === 'incident_retriggered').length };
+  };
+
+  it("un incident acquitte redevient « non acquitte » et l'alerte repart, sans second incident", () => {
+    const t = setupRetrigger();
+    t.send('D-01', 'alarm');
+    t.advance(4);
+    t.send('D-01', 'normal');
+    const id = t.incident('D-01').id;
+    t.engine.acknowledge(id, 'operateur');
+    t.advance(120);
+    t.send('D-01', 'alarm');
+    const after = t.incident('D-01');
+    assert.equal(after.id, id, 'le meme incident');
+    assert.equal(after.status, 'open', "l'alerte repart");
+    assert.equal(after.ackedBy, null);
+    assert.equal(t.engine.getSnapshot().incidents.filter((i) => i.detectorId === 'D-01').length, 1);
+    assert.deepEqual(t.kinds, ['opened', 'retriggered']);
+    assert.equal(t.retriggers(), 1);
+  });
+
+  it("un incident pas encore acquitte renotifie aussi, et reste « non acquitte »", () => {
+    const t = setupRetrigger();
+    t.send('D-01', 'alarm');
+    t.send('D-01', 'normal');
+    t.advance(90);
+    t.send('D-01', 'alarm');
+    assert.equal(t.incident('D-01').status, 'open');
+    assert.deepEqual(t.kinds, ['opened', 'retriggered']);
+  });
+
+  it('au plus une relance par delai : un detecteur qui oscille ne sonne pas a chaque fois', () => {
+    const t = setupRetrigger();
+    t.send('D-01', 'alarm');
+    for (let i = 0; i < 5; i++) {
+      t.advance(5);
+      t.send('D-01', 'normal');
+      t.advance(5);
+      t.send('D-01', 'alarm'); // 10 s a 50 s apres l'ouverture : trop tot
+    }
+    assert.equal(t.retriggers(), 0);
+    t.send('D-01', 'normal');
+    t.advance(15);
+    t.send('D-01', 'alarm'); // 65 s apres l'ouverture
+    assert.equal(t.retriggers(), 1);
+    t.send('D-01', 'normal');
+    t.advance(30);
+    t.send('D-01', 'alarm'); // 30 s apres la relance : trop tot
+    assert.equal(t.retriggers(), 1);
+  });
+
+  it("une alarme qui dure (meme etat repete) n'est pas un nouveau declenchement", () => {
+    const t = setupRetrigger();
+    t.send('D-01', 'alarm');
+    t.engine.acknowledge(t.incident('D-01').id, 'operateur');
+    t.advance(300);
+    t.send('D-01', 'alarm');
+    assert.equal(t.incident('D-01').status, 'acknowledged');
+    assert.equal(t.retriggers(), 0);
+  });
+
+  it('desactive (0 ou absent) : le nouveau declenchement est seulement rattache, comme avant', () => {
+    const t = setupRetrigger(0);
+    t.send('D-01', 'alarm');
+    t.send('D-01', 'normal');
+    t.engine.acknowledge(t.incident('D-01').id, 'operateur');
+    t.advance(600);
+    t.send('D-01', 'alarm');
+    assert.equal(t.incident('D-01').status, 'acknowledged');
+    assert.deepEqual(t.kinds, ['opened']);
+  });
+
+  it("une prealarme qui s'aggrave en alarme reste une aggravation, pas un nouveau declenchement", () => {
+    const t = setupRetrigger();
+    t.send('D-01', 'prealarm');
+    t.send('D-01', 'normal');
+    t.advance(120);
+    t.send('D-01', 'alarm');
+    assert.deepEqual(t.kinds, ['opened', 'escalated']);
+    assert.equal(t.retriggers(), 0);
+  });
+});
+
 describe('confirmation par persistance', () => {
   it('une alarme qui dure est confirmee au bout du delai, pas avant', () => {
     const t = setup();

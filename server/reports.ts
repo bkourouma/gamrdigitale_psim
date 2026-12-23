@@ -196,6 +196,7 @@ const ACTION_TEXT: Record<string, string> = {
   alarm_late: 'Alarme reçue en différé',
   incident_escalated: 'Aggravation (préalarme → alarme)',
   incident_confirmed: 'Incident confirmé',
+  incident_retriggered: 'Nouveau déclenchement',
   incident_hint: 'Indice : fausse alarme probable',
   incident_acked: 'Acquitté',
   incident_closed: 'Clôturé',

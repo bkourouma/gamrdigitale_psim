@@ -114,6 +114,15 @@ describe('notifications : ouverture d\'un incident', () => {
     assert.match(t.channel.sent[0].message.text, /Confirmee : detecteur voisin D-05/);
   });
 
+  it('un nouveau declenchement previent le niveau 1 et le dit dans le titre', async () => {
+    const t = setup();
+    t.send('D-06', 'alarm');
+    await t.notifier.notifyIncident(t.incident('D-06'), 'retriggered');
+    assert.equal(t.channel.sent.length, 1);
+    assert.equal(t.channel.sent[0].to, 'a');
+    assert.match(t.channel.sent[0].message.subject, /ALARME - NOUVEAU DECLENCHEMENT - Detecteur atelier/);
+  });
+
   it('un detecteur muet previent le niveau 1', async () => {
     const t = setup();
     await t.notifier.notifySilent(t.engine.getDevice('D-02')!);

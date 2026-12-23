@@ -94,6 +94,12 @@ export interface EngineOptions {
   /** Indice : un detecteur isole revenu a la normale en moins de `hintMs` -> « probable fausse alarme ». */
   hintMs?: number;
   /**
+   * Nouveau declenchement : un detecteur revenu a la normale qui repasse en prealarme/alarme alors que son incident est
+   * encore ouvert relance l'alerte (incident de nouveau « non acquitte », notification), au plus une fois par
+   * `retriggerMs` et par incident. 0 ou absent = le nouveau declenchement est seulement rattache a l'incident.
+   */
+  retriggerMs?: number;
+  /**
    * Detecteurs VIRTUELS (SOS d'un agent ou d'un telephone, rondes manquees : voir agents.ts et patrols.ts). Ils ne sont pas des
    * mesures physiques : il n'y a ni fausse alarme a ecarter, ni retour a la normale a attendre. Les regles anti-fausses alarmes
    * (confirmation par voisin ou par persistance, indice « probable fausse alarme ») ne leur sont donc jamais appliquees. Sans cela
@@ -102,10 +108,10 @@ export interface EngineOptions {
    */
   virtualDetector?: (detectorId: string) => boolean;
   /**
-   * Appele APRES publication d'un incident (ouverture, aggravation, confirmation). Ne peut ni retarder
-   * ni faire echouer l'alarme : une exception est journalisee et ignoree.
+   * Appele APRES publication d'un incident (ouverture, aggravation, confirmation, nouveau declenchement). Ne peut ni
+   * retarder ni faire echouer l'alarme : une exception est journalisee et ignoree.
    */
-  onIncidentEvent?: (incident: Incident, kind: 'opened' | 'escalated' | 'confirmed') => void;
+  onIncidentEvent?: (incident: Incident, kind: IncidentEventKind) => void;
   /** Appele quand un detecteur est declare muet (zone potentiellement non surveillee). Jamais bloquant. */
   onDetectorSilent?: (device: Device) => void;
   /**
@@ -131,6 +137,9 @@ export interface EngineOptions {
   access?: AccessHook;
 }
 
+/** Etapes d'un incident signalees a `onIncidentEvent`. */
+export type IncidentEventKind = 'opened' | 'escalated' | 'confirmed' | 'retriggered';
+
 function describeDuration(ms: number): string {
   const s = Math.round(ms / 1000);
   if (s < 90) return `${s} s`;
@@ -148,6 +157,7 @@ export function createEngine(
   const confirmWindowMs = options.confirmWindowMs ?? 0;
   const persistMs = options.persistMs ?? 0;
   const hintMs = options.hintMs ?? 0;
+  const retriggerMs = options.retriggerMs ?? 0;
   const ingestMaxAgeMs = options.ingestMaxAgeMs ?? DEFAULT_MAX_AGE_MS;
   // Un detecteur jamais entendu depuis le demarrage dispose du meme delai de grace, compte
   // a partir du demarrage : on ne le declare pas muet avant d'avoir pu l'entendre.
@@ -229,7 +239,7 @@ export function createEngine(
     publish({ type: 'incident', incident: incidentView(id) });
   }
 
-  function emitHook(id: number, kind: 'opened' | 'escalated' | 'confirmed'): void {
+  function emitHook(id: number, kind: IncidentEventKind): void {
     if (!options.onIncidentEvent) return;
     try {
       options.onIncidentEvent(incidentView(id), kind);
@@ -578,6 +588,27 @@ export function createEngine(
     emitHook(incidentId, 'escalated');
   }
 
+  /**
+   * Le detecteur, revenu a la normale, se redeclenche alors que son incident est encore ouvert : c'est un fait nouveau.
+   * L'incident redevient « non acquitte » (l'alerte sonore repart) et les personnes prevenues le sont de nouveau. Au plus
+   * une fois par `retriggerMs` et par incident, compte depuis la derniere alerte (ouverture, aggravation, confirmation
+   * ou nouveau declenchement) : un detecteur de mouvement qui voit passer quelqu'un ne sonne pas a chaque pas.
+   */
+  function retrigger(incidentId: number, deviceId: string): void {
+    if (retriggerMs <= 0 || isVirtual(deviceId)) return; // SOS, ronde manquee : pas un capteur qui « retombe »
+    const t = now();
+    const last = (
+      db
+        .prepare("SELECT MAX(ts) AS t FROM audit_log WHERE incident_id = ? AND action IN ('incident_opened', 'incident_escalated', 'incident_confirmed', 'incident_retriggered')")
+        .get(incidentId) as { t: number | null }
+    ).t;
+    if (last !== null && t - last < retriggerMs) return;
+    const res = db.prepare("UPDATE incident SET status = 'open', acked_at = NULL, acked_by = NULL WHERE id = ? AND status = 'acknowledged'").run(incidentId);
+    audit('systeme', 'incident_retriggered', { incidentId, deviceId, details: res.changes > 0 ? 'acquittement leve' : 'toujours non acquitte' });
+    publishIncident(incidentId);
+    emitHook(incidentId, 'retriggered');
+  }
+
   /** `meta.eventAt` : heure reelle du changement (`ts` du message, sinon son arrivee). `event` : evenement nomme (motif de l'incident). */
   function applyState(device: Device, state: DetectorState, meta: MessageMeta, event: string | null = null, detail: string | null = null): void {
     const deviceId = device.id;
@@ -611,6 +642,8 @@ export function createEngine(
         emitHook(id, 'opened');
       } else if (open.severity === 'warning' && severity === 'critical') {
         escalate(open.id, deviceId, event, detail);
+      } else if (previous !== 'alarm' && previous !== 'prealarm') {
+        retrigger(open.id, deviceId);
       }
       if (open?.hint) {
         // Le detecteur se redeclenche : la suggestion « fausse alarme » ne tient plus.

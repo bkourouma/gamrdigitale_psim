@@ -115,6 +115,7 @@ export const ACTION_LABEL = {
   incident_opened: 'Incident ouvert',
   incident_escalated: 'Incident aggravé',
   incident_confirmed: 'Incident confirmé',
+  incident_retriggered: 'Nouveau déclenchement',
   incident_hint: 'Indice : fausse alarme probable',
   incident_acked: 'Incident acquitté',
   incident_closed: 'Incident clôturé',

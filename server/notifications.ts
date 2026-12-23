@@ -15,7 +15,7 @@ import type { Engine } from './engine.ts';
 import { CATEGORY_LABEL_PLAIN, eventLabelPlain } from './sources.ts';
 import type { Device, Incident } from './types.ts';
 
-export type Kind = 'opened' | 'escalated' | 'confirmed' | 'unacked' | 'reminder' | 'silent' | 'restart' | 'integrity' | 'security' | 'test';
+export type Kind = 'opened' | 'escalated' | 'confirmed' | 'retriggered' | 'unacked' | 'reminder' | 'silent' | 'restart' | 'integrity' | 'security' | 'test';
 export type Level = 1 | 2;
 
 export interface Message {
@@ -572,6 +572,7 @@ const KIND_TITLE: Record<Kind, string> = {
   opened: 'ALARME',
   escalated: 'ALARME AGGRAVEE',
   confirmed: 'ALARME CONFIRMEE',
+  retriggered: 'NOUVEAU DECLENCHEMENT',
   unacked: 'NON ACQUITTEE',
   reminder: 'RAPPEL - TOUJOURS NON ACQUITTEE',
   silent: 'DETECTEUR HORS LIGNE',
@@ -610,6 +611,9 @@ export function createNotifier(deps: NotifierDeps) {
     switch (kind) {
       case 'opened':
         title = `${level}${confirmed ? ' CONFIRMEE' : ' - a confirmer'}`;
+        break;
+      case 'retriggered':
+        title = `${level} - NOUVEAU DECLENCHEMENT`;
         break;
       case 'unacked':
         title = `${level} NON ACQUITTEE depuis ${minutes(ageMs)}`;
@@ -728,8 +732,8 @@ export function createNotifier(deps: NotifierDeps) {
     await Promise.all(jobs);
   }
 
-  /** Ouverture, aggravation, confirmation : niveau 1. A lancer sans attendre. */
-  function notifyIncident(incident: Incident, kind: 'opened' | 'escalated' | 'confirmed'): Promise<void> {
+  /** Ouverture, aggravation, confirmation, nouveau declenchement : niveau 1. A lancer sans attendre. */
+  function notifyIncident(incident: Incident, kind: 'opened' | 'escalated' | 'confirmed' | 'retriggered'): Promise<void> {
     return dispatch(incidentMessage(incident, kind), [1]);
   }
 
@@ -819,7 +823,7 @@ export function createNotifier(deps: NotifierDeps) {
     for (const { id } of ids) {
       const last = (
         db
-          .prepare("SELECT MAX(ts) AS t FROM audit_log WHERE incident_id = ? AND action IN ('incident_opened', 'incident_escalated', 'incident_confirmed')")
+          .prepare("SELECT MAX(ts) AS t FROM audit_log WHERE incident_id = ? AND action IN ('incident_opened', 'incident_escalated', 'incident_confirmed', 'incident_retriggered')")
           .get(id) as { t: number | null }
       ).t;
       if (last === null || t - last < deps.escalateAfterMs) continue;

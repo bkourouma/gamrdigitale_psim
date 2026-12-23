@@ -301,6 +301,8 @@ Trois règles, réglables (secondes ; `0` désactive la règle) :
 
 Une confirmation est traitée comme une **aggravation** : un incident déjà acquitté redevient « non acquitté » et l'alerte repart. Chaque confirmation et chaque indice sont inscrits au journal avec leur raison.
 
+**Nouveau déclenchement** (`PSIM_RETRIGGER_S`, 60 ; `0` désactive) : un détecteur revenu à la normale qui se redéclenche alors que son incident est encore ouvert n'ouvre pas un second incident, mais **relance l'alerte** : l'incident redevient « non acquitté », l'alerte sonore repart et les destinataires de niveau 1 reçoivent « NOUVEAU DÉCLENCHEMENT » (e-mail, Telegram, WhatsApp ; pas d'appel vocal). Au plus une fois par ce délai et par incident, pour qu'un détecteur de mouvement ne sonne pas à chaque pas. Les SOS et les rondes manquées ne sont pas concernés.
+
 Les bases créées avant ces règles sont migrées automatiquement au démarrage, sans perte de données.
 
 ## Surveillance des détecteurs muets
