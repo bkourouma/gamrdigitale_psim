@@ -41,10 +41,11 @@ export function icon(name, cls = '') {
 export const time = (ts) => new Date(ts).toLocaleTimeString('fr-FR');
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
-/** Durée écoulée lisible d'un coup d'œil : « 02:14 », puis « 1 h 05 min ». */
+/** Durée écoulée lisible d'un coup d'œil : « 02:14 », puis « 1 h 05 min », puis « 8 j 5 h » au-delà d'un jour. */
 export function elapsed(ts) {
   const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  if (s >= 86400) return `${Math.floor(s / 86400)} j ${Math.floor((s % 86400) / 3600)} h`;
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
   const ss = String(s % 60).padStart(2, '0');
   return s >= 3600 ? `${Math.floor(s / 3600)} h ${mm} min` : `${mm}:${ss}`;
 }
