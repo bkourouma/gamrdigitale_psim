@@ -488,6 +488,7 @@ test('heartbeat : tant que le capteur a parle depuis moins de staleAfterS, suspe
   t.mock.timers.enable({ apis: ['setInterval'] });
   const h = await setup({ ...BASE_CONFIG, staleAfterS: 300, heartbeatEveryS: 60 });
   const beats = () => h.emitted.filter((e) => e.msg.event === 'heartbeat').map((e) => e.id);
+  h.inject('zigbee2mqtt/bridge/state', { state: 'online' });
 
   h.setNow(T0 + 60_000);
   t.mock.timers.tick(60_000);
@@ -511,6 +512,17 @@ test('heartbeat : tant que le capteur a parle depuis moins de staleAfterS, suspe
   h.inject('zigbee2mqtt/bridge/state', 'online');
   t.mock.timers.tick(600_000);
   assert.equal(h.emitted.length, 0, 'aucun heartbeat apres arret');
+});
+
+test("heartbeat : aucun tant que le pont n'a jamais annonce « online » (Zigbee2MQTT arrete, passerelle redemarree)", async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const h = await setup({ ...BASE_CONFIG, staleAfterS: 300, heartbeatEveryS: 60 });
+  h.setNow(T0 + 60_000);
+  t.mock.timers.tick(60_000);
+  assert.equal(h.emitted.length, 0);
+  h.inject('zigbee2mqtt/bridge/state', { state: 'online' });
+  t.mock.timers.tick(60_000);
+  assert.equal(h.emitted.length, 11);
 });
 
 test('sans staleAfterS : aucun heartbeat', async (t) => {

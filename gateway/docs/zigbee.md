@@ -176,7 +176,7 @@ Deux manières de régler cela :
    secondes, le module envoie `heartbeat` toutes les `heartbeatEveryS` secondes. Régler alors `heartbeat_s`
    dans le PSIM à environ 3 × `heartbeatEveryS` (180 s). Un capteur muet depuis plus de `staleAfterS` n'est
    plus maintenu en vie : le PSIM le déclare hors ligne environ `staleAfterS + heartbeat_s` après son
-   dernier message. Pendant une panne du pont, les signes de vie sont suspendus : le PSIM finira donc par
+   dernier message. Tant que le pont n'a pas annoncé `online`, et pendant ses pannes, les signes de vie sont suspendus : le PSIM finira donc par
    montrer les capteurs hors ligne, ce qui est la réalité.
 
 ## 6. Modèles de capteurs usuels (à qualifier avant déploiement)

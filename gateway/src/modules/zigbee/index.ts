@@ -151,7 +151,9 @@ class ZigbeeModule implements GatewayModule {
       const staleMs = cfg.staleAfterS * 1000;
       // Signe de vie pour le PSIM tant que l'equipement a parle recemment ; au-dela, on se tait et le PSIM le declare muet.
       this.timer = setInterval(() => {
-        if (this.stopped || this.bridgeOnline === false) return;
+        // Tant que le pont n'a pas dit « online » (message conserve par le broker), personne n'ecoute les capteurs :
+        // les maintenir en vie ferait passer un detecteur de fumee non surveille pour un detecteur en service.
+        if (this.stopped || this.bridgeOnline !== true) return;
         const t = ctx.now();
         for (const e of byTopic.values()) {
           if (t - e.lastSeenAt > staleMs) continue;
