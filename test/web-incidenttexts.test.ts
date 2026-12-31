@@ -78,7 +78,7 @@ describe('textes d’incident par catégorie (web/sources.js)', () => {
     assert.equal(lib.chipText('fire', false), 'À confirmer');
     assert.equal(lib.chipText('fire', true), 'Confirmée');
     assert.equal(lib.commentPlaceholder('fire'), 'Ex. fumée de cuisson, porte mal fermée, ronde faite…');
-    assert.equal(lib.blockedText('fire'), 'Le détecteur sonne encore : « Fausse alarme » et « Feu confirmé » seront disponibles quand il sera revenu à la normale.');
+    assert.equal(lib.blockedText('fire'), 'Le détecteur est encore en alarme : « Fausse alarme » et « Feu confirmé » seront disponibles quand il sera revenu à la normale.');
     assert.equal(lib.realEventLabel('fire'), 'Feu confirmé');
     assert.equal(lib.qualificationLabel('fire', 'fire'), 'Feu confirmé');
     // Catégorie inconnue : repli sur l'incendie, comme avant.

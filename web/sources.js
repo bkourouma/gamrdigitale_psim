@@ -117,12 +117,12 @@ export const INCIDENT_TEXTS = {
   fire: texts(
     'Rien ne confirme encore le feu. Traitez-la comme une vraie alarme.',
     'Ex. fumée de cuisson, porte mal fermée, ronde faite…',
-    blockedBy('Le détecteur sonne encore', 'il sera revenu à la normale'),
+    blockedBy('Le détecteur est encore en alarme', 'il sera revenu à la normale'),
   ),
-  intrusion: texts('Rien ne confirme encore l’intrusion. Traitez-la comme une vraie alarme.', 'Ex. porte mal fermée, passage d’un collègue…', blockedBy('Le détecteur sonne encore', 'il sera revenu à la normale')),
-  access: texts('Rien ne confirme encore l’accès anormal. Traitez-le comme une vraie alarme.', 'Ex. badge prêté, porte mal fermée…', blockedBy('Le détecteur sonne encore', 'il sera revenu à la normale')),
-  environment: texts('Rien ne confirme encore l’incident. Traitez-le comme une vraie alarme.', 'Ex. fausse manœuvre, capteur déréglé…', blockedBy('Le détecteur sonne encore', 'il sera revenu à la normale')),
-  energy: texts('Rien ne confirme encore la panne. Traitez-la comme une vraie alarme.', 'Ex. coupure programmée, groupe électrogène démarré…', blockedBy('Le détecteur sonne encore', 'il sera revenu à la normale')),
+  intrusion: texts('Rien ne confirme encore l’intrusion. Traitez-la comme une vraie alarme.', 'Ex. porte mal fermée, passage d’un collègue…', blockedBy('Le détecteur est encore en alarme', 'il sera revenu à la normale')),
+  access: texts('Rien ne confirme encore l’accès anormal. Traitez-le comme une vraie alarme.', 'Ex. badge prêté, porte mal fermée…', blockedBy('Le détecteur est encore en alarme', 'il sera revenu à la normale')),
+  environment: texts('Rien ne confirme encore l’incident. Traitez-le comme une vraie alarme.', 'Ex. fausse manœuvre, capteur déréglé…', blockedBy('Le détecteur est encore en alarme', 'il sera revenu à la normale')),
+  energy: texts('Rien ne confirme encore la panne. Traitez-la comme une vraie alarme.', 'Ex. coupure programmée, groupe électrogène démarré…', blockedBy('Le détecteur est encore en alarme', 'il sera revenu à la normale')),
   people: texts(
     'Rien ne confirme encore l’alerte. Traitez-la comme une vraie alarme.', // événement inconnu : les 4 événements connus ont leur texte ci-dessus
     'Ex. agent joint, ronde faite, fausse manipulation…',

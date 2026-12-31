@@ -79,7 +79,7 @@ npm run sim -- D-04 alarm
 npm run sim -- D-04 normal
 ```
 
-Un incident ne peut être clôturé qu'une fois le détecteur revenu à la normale (comme un reset de centrale).
+Un incident ne peut être clôturé qu'une fois le détecteur revenu à la normale (comme un reset de centrale). Exception : si le détecteur reste bloqué en alarme (capteur débranché, liaison perdue), un **administrateur** peut utiliser **« Clôture forcée »** sur une alarme acquittée, avec un commentaire obligatoire ; le journal garde une ligne « Clôture forcée » (nom, motif, depuis quand le détecteur est en alarme). L'état du détecteur ne change pas, et une nouvelle alarme de sa part ouvre un nouvel incident.
 
 ## Se repérer dans l'interface
 

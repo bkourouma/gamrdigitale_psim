@@ -100,6 +100,41 @@ describe('traitement de l\'incident', () => {
     assert.throws(() => engine.close(id, 'operateur', 'fire', ''), (e) => e instanceof PsimError && e.status === 409);
   });
 
+  it('clôture forcée : détecteur encore en alarme, motif obligatoire, ligne propre au journal', () => {
+    const status = (code: number) => (e: unknown) => e instanceof PsimError && e.status === code;
+    engine.handleDetectorMessage('D-06', { state: 'alarm' });
+    const id = incidentsOf()[0].id;
+    assert.throws(() => engine.close(id, 'admin', 'false_alarm', 'vu sur place', true), status(409), 'pas encore acquittee');
+    engine.acknowledge(id, 'admin');
+    for (const empty of [undefined, null, '', '  \n ']) assert.throws(() => engine.close(id, 'admin', 'false_alarm', empty, true), status(400));
+    assert.throws(() => engine.close(id, 'admin', 'peut-etre', 'motif', true), status(400));
+    assert.equal(incidentsOf()[0].status, 'acknowledged');
+
+    const closed = engine.close(id, 'admin', 'false_alarm', ' cle debranchee,\nporte fermee ', true);
+    assert.equal(closed.status, 'closed');
+    assert.equal(closed.closedBy, 'admin');
+    assert.equal(closed.comment, 'cle debranchee,\nporte fermee');
+    const forced = engine.listAudit(50).filter((a) => a.action === 'incident_force_closed');
+    assert.equal(forced.length, 1);
+    assert.equal(forced[0].actor, 'admin');
+    assert.equal(forced[0].incidentId, id);
+    assert.match(forced[0].details ?? '', /^detecteur encore en alarme depuis le .+ ; motif : cle debranchee, porte fermee$/);
+    assert.ok(engine.listAudit(50).some((a) => a.action === 'incident_closed' && a.incidentId === id));
+
+    assert.equal(engine.getDevice('D-06')?.status, 'alarm', "l'etat du detecteur n'est pas invente");
+    engine.handleDetectorMessage('D-06', { state: 'alarm' });
+    assert.equal(incidentsOf().filter((i) => i.status !== 'closed').length, 1, 'une nouvelle alarme ouvre un nouvel incident');
+  });
+
+  it('clôture forcée demandée alors que le détecteur est revenu à la normale : clôture ordinaire', () => {
+    engine.handleDetectorMessage('D-06', { state: 'alarm' });
+    const id = incidentsOf()[0].id;
+    engine.acknowledge(id, 'admin');
+    engine.handleDetectorMessage('D-06', { state: 'normal' });
+    assert.equal(engine.close(id, 'admin', 'false_alarm', 'vu', true).status, 'closed');
+    assert.ok(!engine.listAudit(50).some((a) => a.action === 'incident_force_closed'));
+  });
+
   it('refuse une qualification absente ou inconnue', () => {
     engine.handleDetectorMessage('D-07', { state: 'alarm' });
     engine.handleDetectorMessage('D-07', { state: 'normal' });

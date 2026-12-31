@@ -720,7 +720,13 @@ export function createEngine(
     return incidentView(incidentId);
   }
 
-  function close(incidentId: number, actor: string, qualification: unknown, comment: unknown): Incident {
+  /**
+   * `force` (reserve aux administrateurs : controle fait par la route) : cloture alors que le detecteur est encore en alarme,
+   * par exemple un capteur debranche dont le retour a la normale n'arrivera jamais. Exige un incident acquitte et un motif,
+   * et laisse sa propre ligne au journal. L'etat du detecteur n'est PAS modifie (on n'invente pas un retour a la normale) :
+   * s'il envoie de nouveau une alarme, un nouvel incident s'ouvre.
+   */
+  function close(incidentId: number, actor: string, qualification: unknown, comment: unknown, force = false): Incident {
     if (typeof qualification !== 'string' || !QUALIFICATIONS.has(qualification)) {
       throw new PsimError(400, 'Qualification requise : fire ou false_alarm');
     }
@@ -734,12 +740,28 @@ export function createEngine(
     const incident = incidentView(incidentId);
     if (incident.status === 'closed') throw new PsimError(409, 'Incident deja cloture');
     const detector = getDevice(incident.detectorId);
-    if (detector && (detector.status === 'alarm' || detector.status === 'prealarm')) {
+    const firing = detector !== null && detector !== undefined && (detector.status === 'alarm' || detector.status === 'prealarm');
+    if (firing && !force) {
       throw new PsimError(409, 'Le detecteur est toujours en alarme : attendre son retour a la normale');
+    }
+    if (force) {
+      text = text?.trim() || null;
+      if (text === null) throw new PsimError(400, 'Commentaire obligatoire pour une cloture forcee');
+      // Une aggravation ou un nouveau declenchement leve l'acquittement : on ne force jamais une alarme que personne n'a vue.
+      if (incident.status !== 'acknowledged') throw new PsimError(409, 'Acquitter l\'alarme avant de forcer sa cloture');
     }
     db.prepare(
       "UPDATE incident SET status = 'closed', qualification = ?, comment = ?, closed_at = ?, closed_by = ? WHERE id = ?",
     ).run(qualification, text, now(), actor, incidentId);
+    // Le detecteur est revenu a la normale entre-temps : cloture ordinaire, rien n'a ete force.
+    if (firing && text !== null) {
+      const { since } = db.prepare('SELECT state_since AS since FROM device WHERE id = ?').get(incident.detectorId) as { since: number | null };
+      audit(actor, 'incident_force_closed', {
+        incidentId,
+        deviceId: incident.detectorId,
+        details: `detecteur encore en ${detector.status === 'alarm' ? 'alarme' : 'prealarme'}${since === null ? '' : ` depuis le ${fmtDate(since)}`} ; motif : ${text.replace(/\s+/g, ' ')}`,
+      });
+    }
     audit(actor, 'incident_closed', { incidentId, deviceId: incident.detectorId, details: qualification });
     publishIncident(incidentId);
     return incidentView(incidentId);

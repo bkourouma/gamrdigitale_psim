@@ -200,6 +200,7 @@ const ACTION_TEXT: Record<string, string> = {
   incident_hint: 'Indice : fausse alarme probable',
   incident_acked: 'Acquitté',
   incident_closed: 'Clôturé',
+  incident_force_closed: 'Clôture forcée par un administrateur',
   notification_escalated: 'Escalade : niveau 2 prévenu',
   notification_reminder: 'Rappel envoyé',
   notification_failed: "Échec d'envoi d'une alerte",

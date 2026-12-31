@@ -366,7 +366,36 @@ function buildCard(incident) {
   refs.confirm.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') cancelReal(true);
   });
-  s3.body.append(h('label', { class: 'field inc-comment' }, h('span', { text: 'Commentaire (facultatif)' }), refs.comment), refs.reason, refs.closeActions, refs.confirm);
+
+  // Clôture forcée (administrateur) : le détecteur est encore en alarme (capteur débranché, resté bloqué). Motif obligatoire.
+  const forceErrorId = `inc-force-error-${id}`;
+  refs.forceOpen = h('button', { class: 'btn', type: 'button', 'aria-describedby': reasonId, onclick: () => askForce() }, icon('unlock'), 'Clôture forcée');
+  refs.forceOpenRow = h('div', { class: 'actions' }, refs.forceOpen);
+  refs.forceOpenRow.hidden = true;
+  refs.forceError = h('p', { class: 'inc-force-error', id: forceErrorId, role: 'alert' });
+  refs.forceNo = h('button', { class: 'btn', type: 'button', text: 'Annuler', onclick: () => cancelForce(true) });
+  refs.forceFalse = h('button', { class: 'btn', type: 'button', text: 'Forcer : fausse alarme', onclick: () => forceAs('false_alarm', refs.forceFalse) });
+  refs.forceReal = h('button', { class: 'btn btn-danger is-solid', type: 'button', onclick: () => forceAs('fire', refs.forceReal) });
+  refs.force = h(
+    'div',
+    { class: 'inc-confirm', role: 'group', 'aria-label': 'Confirmer la clôture forcée' },
+    icon('state-alarm'),
+    h(
+      'div',
+      { class: 'inc-confirm-body' },
+      h('p', { text: 'Le détecteur est encore en alarme. Forcez la clôture seulement si vous avez vérifié sur place. Votre nom et votre commentaire seront inscrits au journal. Si le détecteur envoie une nouvelle alarme, elle s’ouvrira normalement.' }),
+      refs.forceError,
+      h('div', { class: 'actions' }, refs.forceNo, refs.forceFalse, refs.forceReal),
+    ),
+  );
+  refs.force.hidden = true;
+  refs.force.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') cancelForce(true);
+  });
+  refs.comment.addEventListener('input', () => showForceError(''));
+  refs.commentLabel = h('span', { text: 'Commentaire (facultatif)' });
+
+  s3.body.append(h('label', { class: 'field inc-comment' }, refs.commentLabel, refs.comment), refs.reason, refs.closeActions, refs.confirm, refs.forceOpenRow, refs.force);
 
   refs.steps = { s1, s2, s3 };
 
@@ -417,9 +446,50 @@ function buildCard(incident) {
   }
   refs.cancelReal = cancelReal;
 
-  async function closeAs(qualification, button) {
+  function showForceError(text) {
+    refs.forceError.textContent = text;
+    refs.forceError.hidden = text === '';
+    refs.comment.toggleAttribute('aria-invalid', text !== '');
+    if (text) refs.comment.setAttribute('aria-describedby', forceErrorId);
+    else refs.comment.removeAttribute('aria-describedby');
+  }
+  showForceError('');
+
+  function askForce() {
+    refs.forceReal.textContent = `Forcer : ${realEventLabel(current().category, current().event).toLowerCase()}`;
+    refs.commentLabel.textContent = 'Commentaire (obligatoire)';
+    refs.comment.required = true;
+    refs.closeActions.hidden = true;
+    refs.forceOpenRow.hidden = true;
+    refs.force.hidden = false;
+    (refs.comment.value.trim() === '' ? refs.comment : refs.forceNo).focus();
+  }
+
+  function cancelForce(restoreFocus) {
+    if (refs.force.hidden) return;
+    const had = refs.force.contains(document.activeElement);
+    refs.force.hidden = true;
+    refs.closeActions.hidden = false;
+    refs.forceOpenRow.hidden = !canForce(current());
+    refs.commentLabel.textContent = 'Commentaire (facultatif)';
+    refs.comment.required = false;
+    showForceError('');
+    if (restoreFocus || had) (refs.forceOpenRow.hidden ? s3.head : refs.forceOpen).focus();
+  }
+  refs.cancelForce = cancelForce;
+
+  function forceAs(qualification, button) {
+    if (refs.comment.value.trim() === '') {
+      showForceError('Écrivez d’abord un commentaire : ce que vous avez vérifié et pourquoi vous forcez la clôture.');
+      refs.comment.focus();
+      return;
+    }
+    return closeAs(qualification, button, true);
+  }
+
+  async function closeAs(qualification, button, force = false) {
     const ok = await act(
-      () => api(`/api/incidents/${id}/close`, { method: 'POST', body: { qualification, comment: refs.comment.value.trim() } }),
+      () => api(`/api/incidents/${id}/close`, { method: 'POST', body: { qualification, comment: refs.comment.value.trim(), ...(force ? { force: true } : {}) } }),
       button,
     );
     if (!ok || !focusLost()) return;
@@ -481,6 +551,9 @@ function updateCameraStep({ refs }, incident, followed) {
   refs.camsActions.hidden = !hasCams;
 }
 
+/** Clôture forcée proposée : compte autorisé par le serveur, alarme déjà acquittée, détecteur encore en alarme. */
+const canForce = (incident) => S.me?.canForceClose === true && incident?.status === 'acknowledged' && isFiring(S.devices.get(incident.detectorId)) === true;
+
 /** Ce que fait le détecteur, et donc si la clôture est possible. */
 function closeReason(detector, incident) {
   if (!detector) return { cls: 'is-ready', icon: 'info', text: "Le détecteur n’existe plus : vous pouvez clôturer." };
@@ -530,7 +603,7 @@ function updateCard(card, incident, followed) {
   const blocked = isFiring(detector);
   // Dépliée : la fiche suivie, et toute fiche où l'opérateur est en train d'agir (focus, commentaire commencé,
   // confirmation ouverte) : une nouvelle alarme ne lui retire pas son texte des yeux.
-  const busy = refs.body.contains(document.activeElement) || refs.comment.value.trim() !== '' || !refs.confirm.hidden;
+  const busy = refs.body.contains(document.activeElement) || refs.comment.value.trim() !== '' || !refs.confirm.hidden || !refs.force.hidden;
   const expanded = followed || busy;
 
   el.className = [
@@ -552,7 +625,7 @@ function updateCard(card, incident, followed) {
   const rowReason = closeReason(detector, incident);
   const rowCls = open ? ' is-open' : rowReason.cls === 'is-ready' ? ' is-ready' : rowReason.cls === 'is-blocked' ? ' is-blocked' : ' is-down';
   refs.rowState.className = `inc-row-state${rowCls}`;
-  const rowText = open ? 'À acquitter' : rowReason.cls === 'is-ready' ? 'À clôturer : détecteur revenu à la normale' : rowReason.cls === 'is-blocked' ? 'Acquittée : le détecteur sonne encore' : 'Acquittée : à vérifier sur place';
+  const rowText = open ? 'À acquitter' : rowReason.cls === 'is-ready' ? 'À clôturer : détecteur revenu à la normale' : rowReason.cls === 'is-blocked' ? 'Acquittée : le détecteur est encore en alarme' : 'Acquittée : à vérifier sur place';
   fill(refs.rowState, rowText, icon(open ? 'bell' : rowReason.cls === 'is-ready' ? 'state-ok' : 'check', 'icon-sm'), rowText);
 
   // En-tête
@@ -602,6 +675,9 @@ function updateCard(card, incident, followed) {
   refs.fire.disabled = blocked;
   refs.confirmYes.disabled = blocked;
   if (blocked) refs.cancelReal(false); // le détecteur sonne de nouveau : la confirmation n'a plus lieu d'être
+  const forcible = canForce(incident);
+  if (!forcible) refs.cancelForce(false); // revenu à la normale, ou de nouveau à acquitter : plus rien à forcer
+  refs.forceOpenRow.hidden = !forcible || !refs.force.hidden;
 }
 
 // ---------------------------------------------------------------- panneau « Alarmes en cours »
@@ -677,7 +753,8 @@ export function renderIncidents() {
 function renderCalm() {
   const detectors = devicesOf('detector');
   const down = detectors.filter((d) => d.status === 'offline' || d.status === 'fault');
-  const working = detectors.length - down.length;
+  const firing = detectors.filter(isFiring).length; // alarme close de force : le détecteur, lui, n’est pas revenu à la normale
+  const working = detectors.length - down.length - firing;
   const cameras = devicesOf('camera').length;
   const disarmed = Object.entries(S.arming ?? {}).filter(([, armed]) => armed === false).map(([zone]) => zone);
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
@@ -687,6 +764,7 @@ function renderCalm() {
     facts.push(h('li', {}, icon('info'), "Aucun détecteur installé : seules les caméras surveillent le site."));
   } else {
     facts.push(h('li', {}, icon('state-ok'), `${plural(working, 'détecteur', 'détecteurs')} en service`));
+    if (firing) facts.push(h('li', {}, icon('state-alarm'), `${plural(firing, 'détecteur', 'détecteurs')} encore en alarme (clôture forcée) : à vérifier`));
   }
   facts.push(h('li', {}, icon('camera'), plural(cameras, 'caméra', 'caméras')));
   if (disarmed.length) {

@@ -570,6 +570,7 @@ export function createApp(deps: ApiDeps) {
       username,
       role,
       simEnabled: deps.simEnabled,
+      canForceClose: role === 'admin',
       restricted,
       displayName: me.displayName,
       totpEnabled: me.totpEnabled,
@@ -717,8 +718,11 @@ export function createApp(deps: ApiDeps) {
   });
 
   app.post('/api/incidents/:id/close', anyUser, json, (req, res) => {
-    const { qualification, comment } = (req.body ?? {}) as Record<string, unknown>;
-    res.json(engine.close(incidentId(req), actorOf(req), qualification, comment));
+    const { qualification, comment, force } = (req.body ?? {}) as Record<string, unknown>;
+    if (force !== undefined && typeof force !== 'boolean') throw new PsimError(400, 'force doit etre un booleen');
+    // Cloture forcee (detecteur encore en alarme) : administrateurs seulement.
+    if (force && (req as AuthedRequest).session.role !== 'admin') throw new PsimError(403, 'Cloture forcee reservee aux administrateurs');
+    res.json(engine.close(incidentId(req), actorOf(req), qualification, comment, force === true));
   });
 
   // ---- Etages et plans --------------------------------------------------------------------

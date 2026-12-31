@@ -192,6 +192,7 @@
   background: var(--alarm-soft);
 }
 .inc-confirm > .icon { color: var(--alarm-ink); margin-top: 1px; }
+.inc-force-error { font-weight: 700; color: var(--alarm-ink); }
 .inc-confirm-body { display: grid; gap: var(--s3); min-width: 0; font-size: var(--fs-sm); }
 /* Bouton de confirmation : plein (même rouge foncé de jour comme de nuit, blanc à 6:1). */
 .btn-danger.is-solid { --btn-bg: var(--frame-alarm); --btn-ink: #ffffff; --btn-line: var(--frame-alarm); }

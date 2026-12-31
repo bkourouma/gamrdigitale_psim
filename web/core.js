@@ -120,6 +120,7 @@ export const ACTION_LABEL = {
   incident_hint: 'Indice : fausse alarme probable',
   incident_acked: 'Incident acquitté',
   incident_closed: 'Incident clôturé',
+  incident_force_closed: 'Clôture forcée',
   login: 'Connexion',
   plan_updated: 'Plan remplacé',
   floor_created: 'Étage ajouté',
