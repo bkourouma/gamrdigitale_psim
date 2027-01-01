@@ -66,6 +66,8 @@ import { createUsersService } from './users.ts';
 import { createAgents, isVirtualDetector } from './agents.ts';
 import { createPatrols } from './patrols.ts';
 import { createWatches } from './watches.ts';
+import { createAlertDevices } from './alertdevices.ts';
+import { createFcm } from './fcm.ts';
 import { createVideoService } from './video.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -121,7 +123,10 @@ const recipients = createRecipientsService({
   available: { ...Object.fromEntries(channelSetup(notify).map((c) => [c.id, c.configured])), callmebot: false, webhook: true } as Record<'email' | 'telegram' | 'whatsapp' | 'callmebot' | 'vonage' | 'webhook', boolean>,
 });
 // Chaque envoi transmet sa portee (zone de l'alarme) : un destinataire limite a une zone ne recoit que ses alarmes.
-const channels = buildChannels(notify, recipients.effective);
+// Application d'alerte : ses destinataires sont les appareils appaires ; le moteur, cree plus bas, n'est lu qu'a l'usage.
+const fcm = notify.fcm ? createFcm(notify.fcm) : null;
+const alertDevices = createAlertDevices({ db, audit: (actor, action, ref) => engine.audit(actor, action, ref), engine: () => engine, fcm, publicUrl: notify.publicUrl });
+const channels = [...buildChannels(notify, recipients.effective), alertDevices.channel];
 
 const findings = preflight({
   production: config.production,
@@ -369,7 +374,7 @@ notifier = createNotifier({
   publicUrl: notify.publicUrl,
   readSnapshot: (id) => snapshots?.read(id) ?? null,
   // Cles WhatsApp et Vonage comprises : jamais dans les journaux, meme si un service les renvoyait dans un message d'erreur.
-  secrets: [config.assist.apiKey, notify.smtp.password, notify.telegram.token, notify.webhookSecret, notify.whatsapp.token, notify.vonage.privateKey, notify.phoneGateway.token,...notify.recipients.callmebot.flat().map((r) => r.split(':')[1])],
+  secrets: [config.assist.apiKey, notify.smtp.password, notify.telegram.token, notify.webhookSecret, notify.whatsapp.token, notify.vonage.privateKey, notify.phoneGateway.token, notify.fcm?.privateKey ?? '', ...notify.recipients.callmebot.flat().map((r) => r.split(':')[1])],
 });
 // Actions de securite sur les comptes : inscrites au journal ET notifiees (un pirate qui enrole sa propre 2FA ne passe pas inapercu).
 const SECURITY_ACTIONS = new Set(['totp_enabled', 'totp_disabled', 'totp_reset', 'recovery_code_used', 'user_created', 'user_updated', 'user_deleted', 'password_reset']);
@@ -661,6 +666,7 @@ const app = createApp({
   agents,
   patrols,
   watches,
+  alertDevices,
   publicUrl: notify.publicUrl,
 });
 

@@ -48,6 +48,13 @@ export const ADMIN_ONLY_DETAILS = new Set([
   'agent_locked',
   'agent_unlocked',
   'patrol_history_read',
+  // Application d'alerte : appareils appaires, essais. L'acquittement (alert_device_ack) reste lisible par l'operateur.
+  'alert_device_created',
+  'alert_device_paired',
+  'alert_device_updated',
+  'alert_device_removed',
+  'alert_device_test',
+  'alert_device_push_cleared',
 ]);
 
 export function maskAudit(entry: AuditEntry, role: Role): AuditEntry {
