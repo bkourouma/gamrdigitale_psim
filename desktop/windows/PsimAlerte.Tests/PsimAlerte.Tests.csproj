@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Lanceur maison, sans aucun paquet NuGet : « dotnet run » exécute les tests, code de sortie 1 au moindre échec. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PsimAlerte.Core\PsimAlerte.Core.csproj" />
+  </ItemGroup>
+
+</Project>
