@@ -82,7 +82,8 @@ class MainActivity : Activity(), AlertCenter.Listener {
     override fun onResume() {
         super.onResume()
         Notifications.ensureChannels(this)
-        if (center.isPaired) AlertService.start(this)
+        // Clé illisible comprise : c'est aussi le chemin de la notification « Surveillance arrêtée ».
+        if (center.status().baseUrl != null) AlertService.start(this)
         center.addListener(this)
         tick.run()
     }
@@ -110,14 +111,14 @@ class MainActivity : Activity(), AlertCenter.Listener {
 
     private fun refresh() {
         val status = center.status()
-        val associated = status.paired || status.revoked || status.keyUnreadable
+        val associated = status.paired || status.suspended || status.keyUnreadable
 
         visible(R.id.ui_alarm_banner, center.ringing().isNotEmpty())
         visible(R.id.ui_unpaired, !associated)
         visible(R.id.ui_state_card, associated)
-        visible(R.id.ui_details, associated && !status.revoked)
+        visible(R.id.ui_details, associated && !status.suspended)
         visible(R.id.ui_unpair, associated)
-        showWatching(if (associated && !status.revoked) center.watching() else emptyList())
+        showWatching(if (associated && !status.suspended) center.watching() else emptyList())
 
         if (associated) {
             showState(status)
@@ -133,9 +134,9 @@ class MainActivity : Activity(), AlertCenter.Listener {
                 R.string.ui_state_key, R.string.ui_state_key_text,
                 R.string.ui_pair_again,
             ) { openPairing() }
-            status.revoked -> state(
+            status.suspended -> state(
                 R.drawable.bg_ui_card_alarm, R.drawable.ic_state_removed,
-                R.string.ui_state_removed, R.string.ui_state_removed_text,
+                R.string.ui_state_suspended, R.string.ui_state_suspended_text,
                 R.string.ui_pair_again,
             ) { openPairing() }
             status.reachability == Reachability.BAD_CERTIFICATE -> state(

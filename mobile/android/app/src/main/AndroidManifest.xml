@@ -80,6 +80,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Chien de garde : relance la surveillance si Android a arrêté le service. -->
+        <receiver
+            android:name=".ring.WatchdogReceiver"
+            android:exported="false" />
+
         <service
             android:name=".push.PsimMessagingService"
             android:exported="false">

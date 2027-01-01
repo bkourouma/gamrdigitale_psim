@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import ci.gamr.psimalerte.core.AccessPolicy
 import ci.gamr.psimalerte.core.AckDecision
 import ci.gamr.psimalerte.core.AckPolicy
 import ci.gamr.psimalerte.core.AckQueue
@@ -25,6 +26,8 @@ import ci.gamr.psimalerte.core.RingItem
 import ci.gamr.psimalerte.core.RingState
 import ci.gamr.psimalerte.core.ServerAddress
 import ci.gamr.psimalerte.push.PushSetup
+import ci.gamr.psimalerte.ring.Notifications
+import ci.gamr.psimalerte.ring.WatchdogReceiver
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArraySet
@@ -73,7 +76,7 @@ class AlertCenter private constructor(private val appContext: Context) {
     fun status(): CenterStatus = synchronized(lock) {
         CenterStatus(
             paired = store.baseUrl != null && deviceKeyLocked() != null,
-            revoked = store.revoked,
+            suspended = store.suspended,
             baseUrl = store.baseUrl,
             siteName = store.siteName,
             label = store.label,
@@ -90,7 +93,7 @@ class AlertCenter private constructor(private val appContext: Context) {
 
     /** Alarmes ouvertes qui ne sonnent pas, d'après le dernier sondage réussi. */
     fun watching(): List<Alarm> = synchronized(lock) {
-        if (store.revoked || store.baseUrl == null) emptyList() else flow.watching()
+        if (store.suspended || store.baseUrl == null) emptyList() else flow.watching()
     }
 
     /** Heure du serveur estimée, à comparer à [RingItem.since]. */
@@ -123,6 +126,9 @@ class AlertCenter private constructor(private val appContext: Context) {
             store.clear()
             SecretBox.forget()
         }
+        // Plus d'appairage : plus rien à relancer ni à signaler comme arrêté.
+        WatchdogReceiver.cancel(appContext)
+        Notifications.cancelStopped(appContext)
         PushSetup.reset(appContext)
         notifyChanged()
     }
@@ -160,7 +166,8 @@ class AlertCenter private constructor(private val appContext: Context) {
         val message = PushMessage.parse(data) ?: return PushOutcome.Ignored
         synchronized(lock) {
             // On ne regarde pas le déchiffrement : un raté passager du coffre de clés ne doit pas taire une alarme.
-            if (!hasStoredPairingLocked() || store.revoked) return PushOutcome.Ignored
+            // Un appareil suspendu sonne quand même : le PSIM a pu le réactiver entre-temps.
+            if (!hasStoredPairingLocked()) return PushOutcome.Ignored
             if (!message.ring) return PushOutcome.Info(message.title.ifEmpty { "Alerte PSIM" }, message.body)
             if (!flow.push(message, System.currentTimeMillis()).rings) return PushOutcome.Ignored
             saveAlertsLocked()
@@ -193,7 +200,7 @@ class AlertCenter private constructor(private val appContext: Context) {
     /** Au démarrage du processus (y compris réveillé par FCM) : réapplique la configuration Firebase mémorisée. */
     internal fun restorePush() {
         val config = synchronized(lock) {
-            if (hasStoredPairingLocked() && !store.revoked) store.pushConfig else null
+            if (hasStoredPairingLocked()) store.pushConfig else null
         } ?: return
         PushSetup.init(appContext, config)
     }
@@ -269,14 +276,22 @@ class AlertCenter private constructor(private val appContext: Context) {
         store.saveAlerts(flow.ring.toJson(), flow.acks.toJson(), flow.lastAck?.toJson())
     }
 
-    private fun revokeIfRefusedLocked(result: ApiResult<*>) {
-        if (result is ApiResult.HttpError && result.code == 401) store.revoked = true
+    /** Tient « suspendu ou retiré » à jour d'après une réponse du PSIM à un appel authentifié (jamais du relais). */
+    private fun noteAccessLocked(result: ApiResult<*>) {
+        val before = store.suspended
+        val after = AccessPolicy.suspendedAfter(before, statusOf(result))
+        if (after == before) return
+        store.suspended = after
+        // Réactivé : le PSIM a pu oublier le jeton push et changer la configuration pendant la suspension.
+        if (!after) {
+            tokenSentThisProcess = null
+            nextMeAt = 0L
+        }
     }
 
-    /** null si non appairé ou révoqué : plus aucun appel authentifié. */
+    /** null si non appairé ou clé illisible. Un appareil suspendu continue d'appeler : c'est ainsi qu'il reprend. */
     private fun session(): Session? {
         return synchronized(lock) {
-            if (store.revoked) return null
             val url = store.baseUrl ?: return null
             val key = deviceKeyLocked() ?: return null
             Session(generation, url, key)
@@ -309,7 +324,8 @@ class AlertCenter private constructor(private val appContext: Context) {
                     }
                     status = statusOf(result)
                     settleDirect(session, ack, result)
-                    if (AckPolicy.decide(status) == AckDecision.REVOKED) break
+                    // Accès refusé : inutile d'essayer les suivants, tous restent en file.
+                    if (AckPolicy.decide(status) == AckDecision.UNAUTHORIZED) break
                     psimSilent = result is ApiResult.Unreachable || result is ApiResult.BadCertificate
                 }
                 if (AckPolicy.mayRelay(status) && !relayedOnly && !relaySilent) {
@@ -323,7 +339,7 @@ class AlertCenter private constructor(private val appContext: Context) {
     private fun settleDirect(session: Session, ack: PendingAck, result: ApiResult<*>) {
         synchronized(lock) {
             if (session.generation != generation) return
-            revokeIfRefusedLocked(result)
+            noteAccessLocked(result)
             if (!flow.directReply(ack, statusOf(result), System.currentTimeMillis())) return
             saveAlertsLocked()
         }
@@ -332,7 +348,7 @@ class AlertCenter private constructor(private val appContext: Context) {
 
     /**
      * Dépose [ack] au relais, s'il y en a un et que l'entrée s'y prête. Faux : le relais ne répond pas, inutile
-     * d'essayer les suivants cette fois. Ses refus ne disent rien de l'appareil : jamais de révocation ici.
+     * d'essayer les suivants cette fois. Ses réponses ne disent rien de l'appareil : l'accès n'est pas touché ici.
      */
     private fun sendToRelay(session: Session, ack: PendingAck): Boolean {
         val (relay, deviceId, sentAt) = synchronized(lock) {
@@ -378,6 +394,7 @@ class AlertCenter private constructor(private val appContext: Context) {
         val end = System.currentTimeMillis()
         synchronized(lock) {
             if (session.generation != generation) return false
+            noteAccessLocked(result)
             if (result !is ApiResult.Ok) {
                 noteFailureLocked(result)
                 return false
@@ -391,7 +408,6 @@ class AlertCenter private constructor(private val appContext: Context) {
     }
 
     private fun noteFailureLocked(result: ApiResult<*>) {
-        revokeIfRefusedLocked(result)
         reachability = when (result) {
             is ApiResult.Ok -> Reachability.OK
             // 401 et 429 : le PSIM répond bien. Autre erreur : les alarmes n'arrivent pas.
@@ -417,7 +433,7 @@ class AlertCenter private constructor(private val appContext: Context) {
         var removed = false
         synchronized(lock) {
             if (session.generation != generation) return
-            revokeIfRefusedLocked(result)
+            noteAccessLocked(result)
             if (result !is ApiResult.Ok) return
             nextMeAt = now + ME_PERIOD_MS
             val me = result.value
@@ -465,7 +481,7 @@ class AlertCenter private constructor(private val appContext: Context) {
         val result = PsimHttp.request("PUT", session.baseUrl + "/api/alert/push-token", session.key, body) { Unit }
         synchronized(lock) {
             if (session.generation != generation) return
-            revokeIfRefusedLocked(result)
+            noteAccessLocked(result)
             if (result is ApiResult.Ok) {
                 tokenSentThisProcess = token
                 store.sentPushToken = token

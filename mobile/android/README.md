@@ -38,6 +38,9 @@ Hors de portée du PSIM, « J'ai vu » passe par le relais du portail si le PSIM
 - Après un redémarrage du téléphone, la surveillance ne reprend qu'après le premier déverrouillage.
 - « Ne pas déranger » réglé sur « silence total » coupe aussi la sirène.
 - « Forcer l'arrêt » de l'application arrête toute surveillance jusqu'à sa réouverture.
+- Si Android arrête la surveillance, un chien de garde la relance après quelques minutes ; s'il en est empêché, la
+  notification « Surveillance arrêtée » permet de la relancer d'un toucher.
+- Appareil suspendu au PSIM : le téléphone continue d'interroger toutes les 30 s et reprend seul à la réactivation.
 - La surveillance continue consomme de la batterie : garder le téléphone chargé.
 
 ## Code

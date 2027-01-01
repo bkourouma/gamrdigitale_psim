@@ -12,7 +12,8 @@ enum class PushState { NOT_CONFIGURED, READY, UNAVAILABLE }
 
 data class CenterStatus(
     val paired: Boolean,
-    val revoked: Boolean,
+    /** Le PSIM refuse l'appareil (401) : suspendu ou retiré. La surveillance continue au ralenti. */
+    val suspended: Boolean,
     val baseUrl: String?,
     val siteName: String?,
     val label: String?,

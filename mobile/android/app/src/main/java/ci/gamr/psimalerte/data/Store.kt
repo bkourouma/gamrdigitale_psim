@@ -6,7 +6,7 @@ import ci.gamr.psimalerte.core.PushConfig
 
 /**
  * Persistance (SharedPreferences). Ce qui doit survivre à un arrêt brutal du processus (appairage, sonnerie, file
- * d'acquittement, révocation) est écrit avec commit() ; le reste avec apply().
+ * d'acquittement, suspension) est écrit avec commit() ; le reste avec apply().
  */
 internal class Store(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("psim_alerte", Context.MODE_PRIVATE)
@@ -23,10 +23,11 @@ internal class Store(context: Context) {
     val ringJson: String? get() = prefs.getString(RING, null)
     val acksJson: String? get() = prefs.getString(ACKS, null)
 
-    var revoked: Boolean
-        get() = prefs.getBoolean(REVOKED, false)
+    /** Le PSIM a répondu 401 : appareil suspendu ou retiré, jusqu'à sa prochaine réponse réussie. */
+    var suspended: Boolean
+        get() = prefs.getBoolean(SUSPENDED, false)
         set(value) {
-            prefs.edit().putBoolean(REVOKED, value).commit()
+            prefs.edit().putBoolean(SUSPENDED, value).commit()
         }
 
     /** 0 : jamais. */
@@ -126,7 +127,8 @@ internal class Store(context: Context) {
         const val RING = "ringState"
         const val ACKS = "ackQueue"
         const val LAST_CONTACT = "lastContactAt"
-        const val REVOKED = "revoked"
+        // Nom enregistré d'origine, gardé pour relire l'état des téléphones déjà installés.
+        const val SUSPENDED = "revoked"
         const val RELAY_URL = "relayUrl"
         const val RELAY_SITE_ID = "relaySiteId"
         const val RELAY_TOKEN = "relayTokenEncrypted"

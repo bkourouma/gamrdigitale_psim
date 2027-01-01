@@ -23,8 +23,8 @@ class AckQueueTest {
     }
 
     @Test
-    fun `un 401 signale la revocation`() {
-        assertEquals(AckDecision.REVOKED, AckPolicy.decide(401))
+    fun `un 401 refuse l'acces sans retirer l'acquittement`() {
+        assertEquals(AckDecision.UNAUTHORIZED, AckPolicy.decide(401))
     }
 
     @Test
@@ -83,7 +83,7 @@ class AckQueueTest {
         queue.add(listOf("1"))
         val ack = queue.pending().single()
         assertFalse(queue.apply(ack, AckDecision.RETRY))
-        assertFalse(queue.apply(ack, AckDecision.REVOKED))
+        assertFalse(queue.apply(ack, AckDecision.UNAUTHORIZED))
         assertEquals(1, queue.size)
         assertTrue(queue.apply(ack, AckDecision.REMOVE))
         assertFalse(queue.apply(ack, AckDecision.REMOVE))

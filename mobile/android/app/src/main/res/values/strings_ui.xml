@@ -21,8 +21,8 @@
     <string name="ui_state_cert_button">Installer le certificat</string>
     <string name="ui_state_key">Surveillance arrêtée</string>
     <string name="ui_state_key_text">Ce téléphone ne peut plus lire sa clé de sécurité. Demandez un nouveau code à votre responsable, puis associez-le à nouveau.</string>
-    <string name="ui_state_removed">Ce téléphone a été retiré</string>
-    <string name="ui_state_removed_text">Il ne reçoit plus les alarmes. Pour le remettre en service, demandez un nouveau code à votre responsable.</string>
+    <string name="ui_state_suspended">Appareil suspendu ou retiré</string>
+    <string name="ui_state_suspended_text">Le PSIM refuse ce téléphone pour le moment. La surveillance reprendra toute seule s’il est réactivé. Sinon, demandez un nouveau code à votre responsable.</string>
 
     <string name="ui_site">Site : %1$s</string>
     <string name="ui_device">Téléphone : %1$s</string>
