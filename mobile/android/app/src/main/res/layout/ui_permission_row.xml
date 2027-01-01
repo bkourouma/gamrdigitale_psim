@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/ui_Card">
+
+    <TextView
+        android:id="@+id/ui_perm_title"
+        style="@style/ui_Subtitle" />
+
+    <TextView
+        android:id="@+id/ui_perm_state"
+        style="@style/ui_Text"
+        android:drawablePadding="8dp"
+        android:gravity="center_vertical"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/ui_perm_text"
+        style="@style/ui_Text" />
+
+    <Button
+        android:id="@+id/ui_perm_button"
+        style="@style/ui_Button"
+        android:text="@string/ui_grant_button" />
+</LinearLayout>

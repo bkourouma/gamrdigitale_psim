@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ui_back">Retour</string>
+
+    <!-- Écran principal -->
+    <string name="ui_intro">Ce téléphone sonne quand une alarme arrive sur votre site. Pour commencer, associez-le au PSIM : demandez à votre responsable l’adresse du site et un code d’association.</string>
+    <string name="ui_pair_button">Associer ce téléphone</string>
+    <string name="ui_pair_again">Associer à nouveau</string>
+    <string name="ui_alarm_banner">Alarme en cours</string>
+    <string name="ui_alarm_open">Voir l’alarme</string>
+    <string name="ui_watching_title">Alarmes ouvertes, sans sonnerie</string>
+
+    <string name="ui_state_active">Surveillance active</string>
+    <string name="ui_state_active_text">Le téléphone sonnera à la prochaine alarme.</string>
+    <string name="ui_state_waiting">En attente</string>
+    <string name="ui_state_waiting_text">Connexion au PSIM en cours. Patientez quelques secondes.</string>
+    <string name="ui_state_unreachable">PSIM injoignable</string>
+    <string name="ui_state_unreachable_text">Les alarmes du site n’arrivent pas pour le moment. Vérifiez le Wi-Fi ou la connexion, puis prévenez votre responsable si cela dure.</string>
+    <string name="ui_state_cert">Certificat non reconnu</string>
+    <string name="ui_state_cert_text">Le téléphone ne fait pas confiance au PSIM : les alarmes n’arrivent pas. Installez le certificat du site.</string>
+    <string name="ui_state_cert_button">Installer le certificat</string>
+    <string name="ui_state_key">Surveillance arrêtée</string>
+    <string name="ui_state_key_text">Ce téléphone ne peut plus lire sa clé de sécurité. Demandez un nouveau code à votre responsable, puis associez-le à nouveau.</string>
+    <string name="ui_state_removed">Ce téléphone a été retiré</string>
+    <string name="ui_state_removed_text">Il ne reçoit plus les alarmes. Pour le remettre en service, demandez un nouveau code à votre responsable.</string>
+
+    <string name="ui_site">Site : %1$s</string>
+    <string name="ui_device">Téléphone : %1$s</string>
+    <string name="ui_unknown">non précisé</string>
+    <string name="ui_last_contact">Dernier contact : %1$s</string>
+    <string name="ui_never">pas encore</string>
+    <string name="ui_today_at">aujourd’hui à %1$s</string>
+    <string name="ui_date_at">le %1$s à %2$s</string>
+
+    <string name="ui_push_ready">Alertes hors du site (Internet) : actives</string>
+    <string name="ui_push_not_configured">Alertes hors du site (Internet) : non activées</string>
+    <string name="ui_push_unavailable">Alertes hors du site (Internet) : pas encore disponibles</string>
+
+    <string name="ui_ack_psim">Confirmation envoyée au PSIM (%1$s)</string>
+    <string name="ui_ack_internet">Confirmation envoyée par Internet (%1$s)</string>
+    <string name="ui_ack_pending">Confirmation en attente : elle partira dès que possible</string>
+    <plurals name="ui_pending_acks">
+        <item quantity="one">%1$d confirmation en attente d’envoi</item>
+        <item quantity="other">%1$d confirmations en attente d’envoi</item>
+    </plurals>
+
+    <!-- Autorisations -->
+    <string name="ui_permissions_title">Autorisations du téléphone</string>
+    <string name="ui_permissions_text">Toutes doivent être accordées pour que l’alarme sonne à coup sûr.</string>
+    <string name="ui_granted">Accordé</string>
+    <string name="ui_to_grant">À autoriser</string>
+    <string name="ui_grant_button">Autoriser</string>
+    <string name="ui_perm_notifications">Notifications</string>
+    <string name="ui_perm_notifications_text">Pour afficher les alarmes.</string>
+    <string name="ui_perm_fullscreen">Alerte en plein écran</string>
+    <string name="ui_perm_fullscreen_text">Pour que l’alarme s’affiche même écran éteint.</string>
+    <string name="ui_perm_battery">Économie de batterie désactivée</string>
+    <string name="ui_perm_battery_text">Pour que le téléphone ne coupe pas la surveillance.</string>
+    <string name="ui_perm_dnd">Sonner malgré « Ne pas déranger »</string>
+    <string name="ui_perm_dnd_text">Dans la liste qui s’ouvre, choisissez « Alerte PSIM » et activez l’accès.</string>
+
+    <string name="ui_xiaomi_title">Téléphone Xiaomi, Redmi ou Tecno ?</string>
+    <string name="ui_xiaomi_text">Dans la fiche de l’application, activez aussi « Démarrage automatique » et choisissez pour la batterie « Aucune restriction ». Les mots peuvent changer un peu selon le téléphone.</string>
+    <string name="ui_app_settings">Ouvrir la fiche de l’application</string>
+    <string name="ui_settings_failed">Impossible d’ouvrir les réglages. Ouvrez-les à la main.</string>
+
+    <string name="ui_test_sound">Tester la sonnerie</string>
+    <string name="ui_cert_help">Aide : certificat du site</string>
+    <string name="ui_unpair">Dissocier ce téléphone</string>
+    <string name="ui_unpair_title">Dissocier ce téléphone ?</string>
+    <string name="ui_unpair_text">Il ne sonnera plus pour les alarmes du site. Pour le remettre en service, il faudra un nouveau code.</string>
+    <string name="ui_unpair_confirm">Dissocier</string>
+    <string name="ui_cancel">Annuler</string>
+
+    <!-- Association -->
+    <string name="ui_pair_title">Associer ce téléphone</string>
+    <string name="ui_pair_intro">Saisissez l’adresse du PSIM et le code donnés par votre responsable.</string>
+    <string name="ui_pair_replace">Attention : ce téléphone est déjà associé. La nouvelle association remplacera l’ancienne.</string>
+    <string name="ui_pair_from_link">Vérifiez que c’est bien l’adresse de votre site, puis touchez « Associer ce téléphone ». En cas de doute, ne continuez pas.</string>
+    <string name="ui_pair_bad_link">Ce lien d’association est illisible. Saisissez l’adresse et le code à la main, ou demandez un nouveau lien.</string>
+    <string name="ui_pair_address">Adresse du PSIM</string>
+    <string name="ui_pair_address_hint">Exemple : 192.168.1.10:4000</string>
+    <string name="ui_pair_destination">Le téléphone se connectera à :\n%1$s</string>
+    <string name="ui_pair_code">Code d’association (10 caractères)</string>
+    <string name="ui_pair_running">Association en cours…</string>
+    <string name="ui_pair_success">Téléphone associé.</string>
+    <string name="ui_pair_invalid_address">L’adresse n’est pas valable. Recopiez-la exactement (elle ne doit pas commencer par http://).</string>
+    <string name="ui_pair_invalid_code">Le code doit avoir 10 lettres ou chiffres.</string>
+    <string name="ui_pair_refused">Le PSIM a refusé ce code. Il est peut-être faux, expiré ou déjà utilisé : demandez un nouveau code.</string>
+    <string name="ui_pair_too_many">Trop d’essais. Attendez quelques minutes avant de recommencer.</string>
+    <string name="ui_pair_certificate">Le certificat du site n’est pas encore reconnu par ce téléphone. Installez-le, puis recommencez.</string>
+    <string name="ui_pair_unreachable">PSIM injoignable. Vérifiez l’adresse et que le téléphone est sur le même réseau (Wi-Fi du site).</string>
+    <string name="ui_pair_server_error">L’association a échoué. Réessayez, puis prévenez votre responsable si cela continue.</string>
+    <string name="ui_pair_detail">Détail : %1$s</string>
+
+    <!-- Certificat -->
+    <string name="ui_cert_title">Installer le certificat du site</string>
+    <string name="ui_cert_intro">À faire une seule fois, pour que le téléphone reconnaisse le PSIM de votre site.</string>
+    <string name="ui_cert_step1_title">1. Télécharger le certificat</string>
+    <string name="ui_cert_step1_text">Votre navigateur va s’ouvrir. S’il affiche un avertissement de sécurité, acceptez-le pour continuer.</string>
+    <string name="ui_cert_download">Télécharger le certificat</string>
+    <string name="ui_cert_step2_title">2. Installer le certificat</string>
+    <string name="ui_cert_step2_text">Ouvrez les réglages de sécurité, puis « Chiffrement et identifiants », « Installer un certificat », « Certificat CA ». Choisissez le fichier psim-certificat.crt.\n\nDepuis Android 11, cette installation se fait à la main. Les mots changent selon la marque : vous pouvez chercher « certificat » dans les Réglages.\n\nAndroid affiche un avertissement : c’est normal pour le certificat créé par votre site. Ne l’acceptez que pour l’adresse de votre site.</string>
+    <string name="ui_cert_security">Ouvrir les réglages de sécurité</string>
+    <string name="ui_cert_step3_title">3. Revenir et associer</string>
+    <string name="ui_cert_step3_text">Revenez dans Alerte PSIM.</string>
+    <string name="ui_cert_bad_address">Saisissez une adresse valable (https).</string>
+    <string name="ui_cert_no_browser">Aucun navigateur trouvé sur ce téléphone.</string>
+</resources>

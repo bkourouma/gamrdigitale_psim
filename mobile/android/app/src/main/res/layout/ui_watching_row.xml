@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Une alarme ouverte qui ne sonne pas : icône et mot, titre, zone. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/ui_Card">
+
+    <TextView
+        android:id="@+id/ui_watching_level"
+        style="@style/ui_Text"
+        android:layout_marginTop="0dp"
+        android:drawablePadding="8dp"
+        android:gravity="center_vertical"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/ui_watching_name"
+        style="@style/ui_Subtitle"
+        android:layout_marginTop="8dp" />
+
+    <TextView
+        android:id="@+id/ui_watching_zone"
+        style="@style/ui_Text" />
+</LinearLayout>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sonnerie, notifications et écran d'alarme. -->
+<resources>
+    <string name="ring_channel_service">Surveillance</string>
+    <string name="ring_channel_service_help">Indique que le téléphone surveille les alarmes.</string>
+    <string name="ring_channel_alarm">Alarmes</string>
+    <string name="ring_channel_alarm_dnd">Alarmes, même en « Ne pas déranger »</string>
+    <string name="ring_channel_alarm_help">Alarmes de sécurité du site. Ne désactivez pas.</string>
+    <string name="ring_channel_info">Informations</string>
+    <string name="ring_channel_info_help">Messages du PSIM qui ne font pas sonner.</string>
+
+    <string name="ring_state_ok">Surveillance active</string>
+    <string name="ring_state_ok_help">Le téléphone sonnera en cas d\'alarme.</string>
+    <string name="ring_state_connecting">Connexion au PSIM…</string>
+    <string name="ring_state_connecting_help">Vérification de la liaison en cours.</string>
+    <string name="ring_state_unreachable">PSIM injoignable</string>
+    <string name="ring_state_unreachable_since">PSIM injoignable depuis %1$s</string>
+    <string name="ring_state_unreachable_since_day">PSIM injoignable depuis le %1$s à %2$s</string>
+    <string name="ring_state_unreachable_help">Les alarmes peuvent ne pas arriver. Vérifiez la connexion.</string>
+    <string name="ring_state_certificate">Certificat non reconnu</string>
+    <string name="ring_state_certificate_help">Les alarmes n\'arrivent pas. Ouvrez l\'application.</string>
+    <string name="ring_state_key">Surveillance arrêtée</string>
+    <string name="ring_state_key_help">Les alarmes n\'arrivent pas. Ouvrez l\'application et associez à nouveau ce téléphone.</string>
+    <string name="ring_state_revoked">Ce téléphone a été retiré</string>
+    <string name="ring_state_revoked_help">Il ne reçoit plus les alarmes. Voyez avec votre responsable.</string>
+    <string name="ring_state_test">Essai de sonnerie</string>
+    <string name="ring_state_test_help">Ce téléphone n\'est pas encore relié au PSIM.</string>
+    <string name="ring_state_unpaired">Téléphone non relié</string>
+    <string name="ring_state_unpaired_help">Ouvrez l\'application pour le relier au PSIM.</string>
+    <string name="ring_state_pending_ack">Confirmation en attente d\'envoi.</string>
+
+    <plurals name="ring_alarm_count">
+        <item quantity="one">%1$d alarme</item>
+        <item quantity="other">%1$d alarmes</item>
+    </plurals>
+    <string name="ring_header_alarm">ALARME</string>
+    <string name="ring_header_test">ESSAI DE SONNERIE</string>
+    <string name="ring_level_critical">Critique</string>
+    <string name="ring_level_warning">Avertissement</string>
+    <string name="ring_level_alarm">Alarme</string>
+    <string name="ring_level_test">Essai</string>
+    <string name="ring_since">Depuis %1$s</string>
+    <string name="ring_day_hour">%1$s à %2$s</string>
+    <string name="ring_handled">Déjà prise en charge au PSIM</string>
+    <string name="ring_handled_by">Déjà prise en charge par %1$s</string>
+    <string name="ring_ack">J\'ai vu</string>
+
+    <string name="ring_done_title">C\'est noté</string>
+    <string name="ring_done_test_title">Sonnerie arrêtée</string>
+    <string name="ring_done_psim">Confirmation envoyée au PSIM</string>
+    <string name="ring_done_internet">Confirmation envoyée par Internet</string>
+    <string name="ring_done_pending">Confirmation en attente : elle partira dès que possible</string>
+    <string name="ring_done_already_handled">Le PSIM n’a pas retenu cette confirmation. Si l’alarme est encore à traiter, le téléphone sonnera de nouveau.</string>
+    <string name="ring_done_handled_elsewhere">Cette alarme était déjà prise en charge au PSIM.</string>
+    <string name="ring_done_revoked">Confirmation non envoyée : ce téléphone a été retiré.</string>
+    <string name="ring_close">Fermer</string>
+</resources>
