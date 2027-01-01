@@ -55,6 +55,8 @@ export const ADMIN_ONLY_DETAILS = new Set([
   'alert_device_removed',
   'alert_device_test',
   'alert_device_push_cleared',
+  // Relais Internet : confirmations refusees (motif, numero d'appareil). Jamais de jeton ni de signature.
+  'alert_relay_refused',
 ]);
 
 export function maskAudit(entry: AuditEntry, role: Role): AuditEntry {

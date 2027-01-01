@@ -8,7 +8,7 @@ Ce guide se lit en deux parties : la mise en service sur site (sections 1 à 5, 
 
 - La personne prévenue reçoit l'alarme sur une application qui **sonne comme un téléphone**. Elle n'a pas besoin de regarder ses messages.
 - L'application affiche le titre de l'alarme, la zone et le détail. **Elle n'affiche pas d'images.**
-- La personne peut dire « j'ai vu » depuis l'appareil. Cet acquittement est envoyé au PSIM.
+- La personne peut dire « j'ai vu » depuis l'appareil. Cet acquittement est envoyé au PSIM, directement ou, hors du site, par le portail de suivi (section 5).
 - Chaque appareil s'ajoute séparément, avec son **niveau** (1 ou 2) et ses **zones**, comme les autres destinataires.
 
 ## 2. Mise en service sur site
@@ -138,12 +138,29 @@ Une fois l'alarme escaladée, l'appareil de niveau 2 continue de sonner jusqu'à
 Quand la personne appuie sur « J'ai vu » sur son appareil :
 
 - le téléphone **se tait tout de suite** ;
-- l'acquittement est envoyé au PSIM **dès que l'appareil peut le joindre** ;
+- l'application essaie d'abord de joindre le PSIM directement ;
+- si le PSIM est injoignable (hors du site, sans le Wi-Fi du site), elle dépose la confirmation sur le **portail de suivi** (relais Internet). Le PSIM n'ouvre aucun port : c'est lui qui vient la chercher sur le portail, toutes les **5 secondes** quand un incident est ouvert, toutes les **30 secondes** sinon ;
 - en attendant, l'**escalade continue**. Le PSIM ne sait pas encore que l'alarme est vue, donc le niveau 2 peut être prévenu.
 
-Si l'alarme s'est **relancée** entre le moment de l'appui et l'arrivée de l'acquittement (nouveau déclenchement, aggravation, confirmation), le PSIM le **refuse** : la personne n'a pas vu ce qui sonne à présent. L'application doit lui redemander de confirmer.
+Le portail ne peut ni acquitter une alarme ni fabriquer une confirmation : chaque confirmation est signée avec la clé de l'appareil, que le portail n'a pas. Le PSIM vérifie avant d'acquitter :
 
-Un **relais par Internet**, pour acquitter de n'importe où, est prévu. Il n'est **pas encore disponible**.
+- la signature, l'âge de la confirmation (moins de **24 heures**), que l'appareil est actif, et la zone de l'alarme ;
+- qu'elle n'est pas antérieure à une **relance** de l'alarme (nouveau déclenchement, aggravation, confirmation) : la personne n'a pas vu ce qui sonne à présent.
+
+Une confirmation acceptée apparaît au journal comme « acquitté depuis un appareil » (relais Internet). Une confirmation refusée laisse une trace au journal, sans acquitter. Par le relais, le PSIM ne renvoie pas de réponse à l'appareil : si l'alarme a été relancée, elle reste à acquitter et continue de suivre ses rappels. Une confirmation déjà traitée n'est jamais rejouée. Si le portail est injoignable, le PSIM réessaie en silence, et l'escalade continue entre-temps.
+
+**Ce que voit le portail** : l'identifiant du site, les numéros d'appareil et d'incident, l'heure et la signature. **Aucun texte d'alarme.**
+
+### Mise en service du relais
+
+Le relais ne sert que si le portail de suivi est prêt :
+
+1. **Portail** : hébergé en **HTTPS public** (à faire par le client ; rien n'est déployé par ce dépôt). Derrière son proxy HTTPS, sa configuration porte `PORTAL_TRUST_PROXY=1`.
+2. **PSIM** : dans le `.env`, renseigner `PSIM_PORTAL_URL`, `PSIM_PORTAL_SITE_ID`, `PSIM_PORTAL_KEY`, avec `PSIM_PORTAL_EVERY_S` différent de `0`. Si l'adresse donnée aux appareils doit différer de celle du portail, renseigner aussi `PSIM_ALERT_RELAY_URL` (https, sans `/api/...` à la fin ; `http` n'est toléré que vers cette machine, pour les essais). Sans elle, l'adresse est déduite de `PSIM_PORTAL_URL`, seulement si elle est en https et non locale. Puis redémarrer le PSIM.
+3. **Appareils** : le PSIM ne relève le portail que s'il existe au moins un appareil d'alerte actif et appairé. Chaque appareil reçoit les informations du relais quand il **joint le PSIM** ; il faut donc qu'il l'ait fait au moins une fois après la mise en service du portail, et à nouveau après un `rotate-site-key`, qui annule aussi les jetons du site.
+4. **Essai** : couper le Wi-Fi du téléphone (données mobiles seules), appuyer sur « J'ai vu » sur une alarme d'essai réelle (un incident ouvert ; le bouton « essai » du panneau n'ouvre pas d'incident), puis vérifier dans le PSIM que l'acquittement apparaît **en moins d'une minute**.
+
+Le protocole (formats, signatures, bornes) est décrit dans [docs/PORTAIL.md](PORTAIL.md), section « Relais des confirmations d'alarme ».
 
 ## 6. Contrat d'interface (développeurs des applications)
 
@@ -297,11 +314,25 @@ Toutes ces routes demandent `Authorization: Bearer <deviceKey>`. Appareil révoq
     "apiKey": "<clé API Firebase>",
     "senderId": "<numéro de l'expéditeur>"
   },
-  "relay": null
+  "relay": {
+    "url": "https://suivi.exemple.com",
+    "siteId": "site-exemple",
+    "token": "<jeton de 64 caractères hexadécimaux>"
+  }
 }
 ```
 
-`push` vaut `null` si Firebase n'est pas configuré sur le PSIM, et toujours pour un appareil **Windows**. `relay` vaut `null` pour l'instant (relais par Internet pas encore disponible). Les valeurs ci-dessus sont des emplacements à remplacer, pas des valeurs réelles.
+`push` vaut `null` si Firebase n'est pas configuré sur le PSIM, et toujours pour un appareil **Windows**.
+
+`relay` vaut `null` tant que le portail de suivi n'est pas configuré pour ce site (section 5). Sinon :
+
+- `url` : adresse de base du portail (sans `/api/...`) ;
+- `siteId` : identifiant du site chez le portail ;
+- `token` : jeton à envoyer dans l'en-tête `X-Relay-Token`.
+
+L'appareil garde ces valeurs. Il faut donc qu'il ait joint le PSIM au moins une fois après la mise en service du portail, et à nouveau après un `rotate-site-key`. Le format de la confirmation et la signature sont dans [docs/PORTAIL.md](PORTAIL.md), section « Relais des confirmations d'alarme ».
+
+Les valeurs ci-dessus sont des emplacements à remplacer, pas des valeurs réelles.
 
 **PUT `/api/alert/push-token`** — corps : `{"pushToken": "<jeton FCM de l'appareil>"}`. Réponse **204** ; **400** si le jeton est invalide, **409** pour un appareil Windows. Si Google répond que le jeton n'est plus valide (`UNREGISTERED`), le PSIM efface le jeton : l'application doit le renvoyer à chaque démarrage.
 
@@ -346,6 +377,8 @@ Toutes ces routes demandent `Authorization: Bearer <deviceKey>`. Appareil révoq
 | 409 | « Alarme relancée depuis » : `ts` est antérieur à la dernière ouverture, aggravation, confirmation ou relance de l'alarme ; rien n'est acquitté |
 
 Sans corps, ou avec `ts` à `null`, l'alarme est acquittée sans ce contrôle.
+
+Quand le PSIM est injoignable, la même confirmation part vers le portail (`POST {relay.url}/api/relay/ack`, en-tête `X-Relay-Token`) au lieu de cette route. En cas de réessai, **renvoyer la même confirmation** (même `ts`, même signature), sans en signer une nouvelle.
 
 **Recommandations pour les applications :**
 
