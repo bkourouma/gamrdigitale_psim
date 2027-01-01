@@ -25,8 +25,9 @@ export const CHANNEL = {
   callmebot: { label: 'WhatsApp (CallMeBot)', icon: 'chat' },
   vonage: { label: 'Appel téléphonique', icon: 'phone' },
   webhook: { label: 'Autre logiciel', icon: 'external' },
+  app: { label: "Application d'alerte", icon: 'phone' }, // apostrophe droite : le libellé exact du serveur
 };
-const MAIN_CHANNELS = ['whatsapp', 'vonage', 'email', 'telegram', 'webhook'];
+const MAIN_CHANNELS = ['whatsapp', 'vonage', 'email', 'telegram', 'webhook', 'app'];
 
 /** Canal : icône + mot. Accepte l'identifiant (« email ») ou le libellé du serveur (« E-mail »). */
 export function channelTag(idOrLabel) {
@@ -69,9 +70,12 @@ function channelList(st) {
     ...ids.map((id) => {
       const c = configured.get(id);
       let state;
-      if (!c) state = [h('span', { class: 'pill is-offline is-dashed' }, 'Non réglé'), h('span', { class: 'muted', text: 'à régler sur le PC du PSIM' })];
+      // L'application d'alerte ne se règle pas dans .env : elle se sert dès qu'un appareil est ajouté, plus bas.
+      const app = id === 'app';
+      if (app && (!c || c.level1 + c.level2 === 0)) state = [h('span', { class: 'pill is-dashed' }, 'Sans appareil'), h('span', { class: 'muted', text: 'ajoutez un appareil plus bas' })];
+      else if (!c) state = [h('span', { class: 'pill is-offline is-dashed' }, 'Non réglé'), h('span', { class: 'muted', text: 'à régler sur le PC du PSIM' })];
       else if (c.level1 + c.level2 === 0) state = [h('span', { class: 'pill is-dashed' }, 'Sans destinataire'), h('span', { class: 'muted', text: 'prêt à servir' })];
-      else state = [h('span', { class: 'pill is-ok' }, icon('state-ok'), 'Actif'), h('span', { text: `${plural(c.level1, 'destinataire')} au niveau 1, ${c.level2} au niveau 2` })];
+      else state = [h('span', { class: 'pill is-ok' }, icon('state-ok'), 'Actif'), h('span', { text: `${plural(c.level1, app ? 'appareil' : 'destinataire')} au niveau 1, ${c.level2} au niveau 2` })];
       return h('li', {}, channelTag(id), h('span', { class: 'adm-channel-state' }, ...state));
     }),
   );
@@ -159,7 +163,7 @@ export async function loadNotifStatus({ recipients = !hasUnsavedInput($('recipie
     if (st.failedLast24h > 0) {
       problems.push(notice('warning', `${plural(st.failedLast24h, 'message')} n'${st.failedLast24h > 1 ? 'ont' : 'a'} pas pu partir ces dernières 24 h.`, 'Le détail est dans « Derniers envois », plus bas.'));
     }
-    const unconfigured = MAIN_CHANNELS.some((id) => !st.channels.some((c) => c.id === id));
+    const unconfigured = MAIN_CHANNELS.some((id) => id !== 'app' && !st.channels.some((c) => c.id === id));
     box.replaceChildren(
       ...[
       ...problems,

@@ -72,7 +72,7 @@ function http(port: number, method: string, path: string, opts: { body?: string 
 interface Route {
   method: string;
   path: string;
-  guard: 'anyUser' | 'adminOnly' | 'agent' | 'none';
+  guard: 'anyUser' | 'adminOnly' | 'agent' | 'device' | 'none';
 }
 
 /** Modules du serveur qui declarent des routes (tout server/*.ts : un module ajoute demain est analyse sans rien declarer ici). */
@@ -89,14 +89,14 @@ function declaredRoutes(): Route[] {
     // `staff` (operateur ou administrateur) = tout utilisateur d'exploitation ; `requireAgent` / `requirePhone` : application des
     // agents (telephone appaire + session d'agent), ni session d'exploitation ni route publique.
     const g = m[3];
-    const guard: Route['guard'] = g === 'anyUser' ? g : g === 'adminOnly' || g === 'ctx.adminOnly' ? 'adminOnly' : g === 'staff' || g === 'ctx.staff' ? 'anyUser' : g === 'requireAgent' || g === 'agents.requireAgent' || g === 'requirePhone' ? 'agent' : 'none';
+    const guard: Route['guard'] = g === 'anyUser' ? g : g === 'adminOnly' || g === 'ctx.adminOnly' ? 'adminOnly' : g === 'staff' || g === 'ctx.staff' ? 'anyUser' : g === 'requireAgent' || g === 'agents.requireAgent' || g === 'requirePhone' ? 'agent' : g === 'requireDevice' ? 'device' : 'none'; // requireDevice : application d'alerte (cle d'appareil, jamais un cookie)
     out.push({ method: m[1].toUpperCase(), path: m[2], guard });
   }
   return out;
 }
 
 /** Routes volontairement SANS garde de session (authentifiees autrement, ou publiques). Toute autre route sans garde est un defaut. */
-const PUBLIC = new Set(['POST /api/agent/pair', 'POST /api/agent/logout', 'GET /api/agent-cert', 'GET /healthz', 'GET /api/demo-accounts', 'POST /api/login', 'POST /api/login/2fa', 'POST /api/logout', 'POST /api/ingest/:id', 'POST /api/ingest/:id/image']);
+const PUBLIC = new Set(['POST /api/alert/pair', 'POST /api/agent/pair', 'POST /api/agent/logout', 'GET /api/agent-cert', 'GET /healthz', 'GET /api/demo-accounts', 'POST /api/login', 'POST /api/login/2fa', 'POST /api/logout', 'POST /api/ingest/:id', 'POST /api/ingest/:id/image']);
 
 const concrete = (path: string) => path.replace(/:zone/g, 'Accueil').replace(/:id/g, '1').replace(/:[A-Za-z]+/g, 'x');
 const key = (r: Route) => `${r.method} ${r.path}`;
@@ -129,6 +129,20 @@ describe('auto-test d intrusion (boite noire, serveur reel)', { timeout: 280_000
     assert.equal(r.status, 200, output);
     agentCookie = `${phoneCookie}; ${r.cookie}`;
   };
+  let deviceKey = '';
+  /** Appaire un appareil de l'application d'alerte si le precedent ne sert plus (un corps hostile a pu le revoquer). */
+  const openAlertDevice = async () => {
+    const bearer = () => ({ Authorization: `Bearer ${deviceKey}` });
+    if (deviceKey && (await http(port, 'GET', '/api/alert/me', { headers: bearer() })).status === 200) return;
+    const created = await http(port, 'POST', '/api/alert-devices', { cookie: admin, json: { label: `Appareil essai ${Date.now()}`, level: 1, zones: null, platform: 'android' } });
+    assert.equal(created.status, 201, output);
+    const paired = await http(port, 'POST', '/api/alert/pair', { json: { code: created.body.pairCode, platform: 'android' }, headers: { 'X-Forwarded-For': `10.78.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}` } });
+    assert.equal(paired.status, 200, output);
+    deviceKey = paired.body.deviceKey;
+  };
+  /** Identite attendue par la garde de la route : cle d'appareil, session d'agent ou administrateur. */
+  const asUser = (r: Route): { cookie?: string; headers?: Record<string, string> } =>
+    r.guard === 'device' ? { headers: { Authorization: `Bearer ${deviceKey}` } } : { cookie: r.guard === 'agent' ? agentCookie : admin };
   const routes = declaredRoutes();
 
   const alive = async () => proc.exitCode === null && (await http(port, 'GET', '/healthz')).status === 200;
@@ -175,6 +189,7 @@ describe('auto-test d intrusion (boite noire, serveur reel)', { timeout: 280_000
     const agent = await http(port, 'POST', '/api/agents', { cookie: admin, json: { username: 'ronde1', displayName: 'Agent Essai', pin: '4821', zones: [] } });
     assert.equal(agent.status, 201, output);
     await openAgentSession();
+    await openAlertDevice();
   });
 
   after(() => proc?.kill());
@@ -205,7 +220,7 @@ describe('auto-test d intrusion (boite noire, serveur reel)', { timeout: 280_000
     });
 
     it("operateur : 403 sur toutes les routes d'administration, jamais 401/5xx sur les autres", async () => {
-      for (const r of routes.filter((x) => x.guard !== 'none' && x.guard !== 'agent')) {
+      for (const r of routes.filter((x) => x.guard !== 'none' && x.guard !== 'agent' && x.guard !== 'device')) {
         if (r.path === '/api/onvif/discover') continue; // multidiffusion de 4 s : sans interet ici
         const res = await http(port, r.method, concrete(r.path), { cookie: operator, json: r.method === 'GET' ? undefined : {} });
         if (r.guard === 'adminOnly') assert.equal(res.status, 403, `${key(r)} en operateur`);
@@ -215,9 +230,24 @@ describe('auto-test d intrusion (boite noire, serveur reel)', { timeout: 280_000
       assert.ok(await alive());
     });
 
+    it("application d'alerte : une session d'administrateur (cookie) n'ouvre AUCUNE route d'appareil, la cle d'appareil aucune route d'administration", async () => {
+      const own = routes.filter((x) => x.guard === 'device');
+      assert.ok(own.length >= 4, `${own.length} routes d'appareil analysees`);
+      for (const r of own) {
+        const res = await http(port, r.method, concrete(r.path), { cookie: admin, json: r.method === 'GET' ? undefined : {} });
+        assert.equal(res.status, 401, `${key(r)} avec un cookie d'administrateur`);
+      }
+      const bearer = { Authorization: `Bearer ${deviceKey}` };
+      assert.equal((await http(port, 'GET', '/api/alert/me', { headers: bearer })).status, 200);
+      for (const r of routes.filter((x) => x.guard === 'adminOnly' || x.guard === 'anyUser')) {
+        const res = await http(port, r.method, concrete(r.path), { headers: bearer, json: r.method === 'GET' ? undefined : {} });
+        assert.equal(res.status, 401, `${key(r)} avec une cle d'appareil`);
+      }
+    });
+
     it("session restreinte (mot de passe a changer) : tout est refuse sauf les 4 routes de son compte", async () => {
       const allowed = new Set(['GET /api/me', 'POST /api/me/password', 'POST /api/me/2fa/setup', 'POST /api/me/2fa/enable']);
-      for (const r of routes.filter((x) => x.guard !== 'none' && x.guard !== 'agent')) {
+      for (const r of routes.filter((x) => x.guard !== 'none' && x.guard !== 'agent' && x.guard !== 'device')) {
         if (allowed.has(key(r)) || r.path === '/api/onvif/discover') continue;
         const res = await http(port, r.method, concrete(r.path), { cookie: restricted, json: r.method === 'GET' ? undefined : {} });
         assert.equal(res.status, 403, `${key(r)} en session restreinte`);
@@ -273,11 +303,13 @@ describe('auto-test d intrusion (boite noire, serveur reel)', { timeout: 280_000
         for (const c of corpus) {
           if (r.method === 'GET') continue;
           const headers: Record<string, string> = c.contentType ? { 'Content-Type': c.contentType } : c.raw ? { 'Content-Type': 'application/json' } : {};
-          const res = await http(port, r.method, concrete(r.path), { cookie: r.guard === 'agent' ? agentCookie : admin, ...(c.raw !== undefined ? { body: c.raw } : { json: c.json }), headers });
+          const as = asUser(r);
+          const res = await http(port, r.method, concrete(r.path), { ...as, ...(c.raw !== undefined ? { body: c.raw } : { json: c.json }), headers: { ...headers, ...as.headers } });
           if (res.status >= 500) failures.push(`${key(r)} <- ${c.name} : ${res.status} ${JSON.stringify(res.body).slice(0, 100)}`);
           if (res.status === 401) {
             admin = (await login('admin', ADMIN_PW)).cookie!;
             if (r.guard === 'agent') await openAgentSession();
+            if (r.guard === 'device') await openAlertDevice();
           } // une des routes a pu fermer la session : on se reconnecte
         }
         assert.ok(await alive(), `le serveur est tombe apres ${key(r)} :\n${output.slice(-600)}`);
@@ -285,18 +317,28 @@ describe('auto-test d intrusion (boite noire, serveur reel)', { timeout: 280_000
       assert.deepEqual(failures, []);
     });
 
+    it("appairage public de l'application d'alerte : corps hostiles refuses, jamais d'erreur 5xx", async () => {
+      for (const [i, c] of corpus.entries()) {
+        const headers = { 'X-Forwarded-For': `10.79.0.${i + 1}`, 'Content-Type': c.contentType ?? 'application/json' };
+        const res = await http(port, 'POST', '/api/alert/pair', { body: c.raw ?? JSON.stringify(c.json), headers });
+        assert.ok(res.status >= 400 && res.status < 500, `${c.name} : ${res.status}`);
+      }
+      assert.ok(await alive());
+    });
+
     it("parametres de chemin et de requete hostiles sur toutes les routes de lecture : aucune erreur 5xx", async () => {
       const failures: string[] = [];
       const params = ['%', '%00', '..%2f..%2f', "'%20OR%201=1--", '%3Cscript%3E', 'x'.repeat(5000), '-1', '1e999', 'NaN', '%E0%A4%A', '__proto__', 'constructor'];
+      await openAlertDevice();
       const queries = ['?limit=-1', '?limit=999999999', '?limit=abc', '?from=%00&to=x', '?from[]=1&to[a]=2', '?category=%27', `?${'a=1&'.repeat(500)}`, '?from=2026-13-45&to=2026-02-30', '?limit=1e308'];
       for (const r of routes.filter((x) => x.method === 'GET' && x.guard !== 'none' && x.path !== '/api/onvif/discover')) {
         for (const p of params) {
           const path = r.path.replace(/:[A-Za-z]+/g, p);
-          const res = await http(port, 'GET', path, { cookie: r.guard === 'agent' ? agentCookie : admin }).catch((e) => ({ status: -1, body: String(e) }));
+          const res = await http(port, 'GET', path, asUser(r)).catch((e) => ({ status: -1, body: String(e) }));
           if (res.status >= 500 || res.status === -1) failures.push(`GET ${r.path} param « ${p.slice(0, 30)} » : ${res.status}`);
         }
         for (const q of queries) {
-          const res = await http(port, 'GET', concrete(r.path) + q, { cookie: r.guard === 'agent' ? agentCookie : admin }).catch((e) => ({ status: -1, body: String(e) }));
+          const res = await http(port, 'GET', concrete(r.path) + q, asUser(r)).catch((e) => ({ status: -1, body: String(e) }));
           if (res.status >= 500 || res.status === -1) failures.push(`GET ${r.path}${q.slice(0, 40)} : ${res.status}`);
         }
         assert.ok(await alive(), `tombe apres GET ${r.path}`);

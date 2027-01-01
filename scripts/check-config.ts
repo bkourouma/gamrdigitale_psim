@@ -9,16 +9,19 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { countAlertDevices } from '../server/alertdevices.ts';
 import { channelSetup, config, serviceUrls } from '../server/config.ts';
 import { formatFindings, preflight } from '../server/preflight.ts';
 
 const n = config.notify;
 // Destinataires saisis dans l'interface (base) : lus s'ils existent, en lecture seule, sans rien creer ni migrer.
 const dbRecipients = new Map<string, number>();
+let appDevices = { 1: 0, 2: 0 }; // appareils de l'application d'alerte, actifs et appaires
 const dbFile = join(resolve(import.meta.dirname, '..', config.dataDir), 'psim.db');
 if (existsSync(dbFile)) {
   try {
     const db = new DatabaseSync(dbFile, { readOnly: true });
+    appDevices = countAlertDevices(db);
     for (const r of db.prepare('SELECT channel, level, COUNT(*) AS n FROM notification_recipient WHERE active = 1 GROUP BY channel, level').all() as { channel: string; level: number; n: number }[]) {
       dbRecipients.set(`${r.channel}:${r.level}`, r.n);
     }
@@ -48,8 +51,8 @@ const findings = preflight({
   adminPassword: config.adminPassword,
   operatorPassword: config.operatorPassword,
   mqttPassword: config.mqttPassword,
-  notificationChannels: channels.length,
-  escalationConfigured: channels.some(([channel]) => count(channel, 2) > 0),
+  notificationChannels: channels.length + (appDevices[1] + appDevices[2] > 0 ? 1 : 0),
+  escalationConfigured: channels.some(([channel]) => count(channel, 2) > 0) || appDevices[2] > 0,
   detectorTimeoutS: config.detectorTimeoutS,
   gateways: config.mqttGateways.length,
   gatewayTimeoutS: config.gatewayTimeoutS,

@@ -41,7 +41,8 @@ export interface Channel {
   label: string;
   /** Types de message que ce canal envoie ; absent = tous. Un appel vocal ne sonne que pour une alarme (jamais pour un redemarrage ou une alerte de compte). */
   accepts?(kind: Kind): boolean;
-  recipients(level: Level, scope?: Scope): string[];
+  /** `kind` : type du message a envoyer, pour un canal dont un destinataire ne peut pas tous les recevoir ; absent = tous les destinataires. */
+  recipients(level: Level, scope?: Scope, kind?: Kind): string[];
   send(message: Message, recipient: string): Promise<void>;
   sendImages?(message: Message, recipient: string, images: ImageAttachment[]): Promise<void>;
   /** Forme affichable du destinataire (jamais un secret). */
@@ -717,16 +718,16 @@ export function createNotifier(deps: NotifierDeps) {
    * les destinataires du niveau. Une alarme notifie toujours : mieux vaut prevenir le gardien d'une autre zone que personne
    * (signale a l'avance par status() : uncoveredZones, generalFallback).
    */
-  const effectiveScope = (level: Level, scope: Scope): Scope | undefined => (channels.some((c) => c.recipients(level, scope).length > 0) ? scope : undefined);
+  const effectiveScope = (level: Level, scope: Scope, kind?: Kind): Scope | undefined => (channels.some((c) => c.recipients(level, scope, kind).length > 0) ? scope : undefined);
 
   async function dispatch(message: Message, levels: Level[]): Promise<void> {
     const jobs: Promise<unknown>[] = [];
     const scope = scopeOf(message);
-    const scopes = new Map(levels.map((level) => [level, effectiveScope(level, scope)]));
+    const scopes = new Map(levels.map((level) => [level, effectiveScope(level, scope, message.kind)]));
     for (const channel of channels) {
       if (channel.accepts && !channel.accepts(message.kind)) continue;
       for (const level of levels) {
-        for (const recipient of channel.recipients(level, scopes.get(level))) jobs.push(deliver(channel, recipient, message, level));
+        for (const recipient of channel.recipients(level, scopes.get(level), message.kind)) jobs.push(deliver(channel, recipient, message, level));
       }
     }
     await Promise.all(jobs);
@@ -805,10 +806,10 @@ export function createNotifier(deps: NotifierDeps) {
     if (images.length === 0) return;
     const message = incidentMessage(incident, kind);
     const jobs: Promise<unknown>[] = [];
-    const scope = effectiveScope(1, scopeOf(message)); // les memes destinataires que le texte
+    const scope = effectiveScope(1, scopeOf(message), kind); // les memes destinataires que le texte
     for (const channel of channels) {
       if (!channel.sendImages) continue;
-      for (const recipient of channel.recipients(1, scope)) {
+      for (const recipient of channel.recipients(1, scope, kind)) {
         jobs.push(deliver(channel, recipient, { ...message, kind }, 1, (c, r) => c.sendImages!(message, r, images)));
       }
     }

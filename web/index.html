@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="agents-admin.css">
   <link rel="stylesheet" href="watches-admin.css">
   <link rel="stylesheet" href="dooractions.css">
+  <link rel="stylesheet" href="alertdevices.css">
 </head>
 <body>
   <a class="skip" href="#main" hidden>Aller au contenu</a>
@@ -493,6 +494,16 @@
           <section class="panel" aria-labelledby="recipient-add-title">
             <div class="panel-head"><h2 id="recipient-add-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Ajouter un destinataire</h2></div>
             <div class="panel-body"><div id="recipient-add"></div></div>
+          </section>
+          <section class="panel" id="alert-devices-panel" aria-labelledby="alert-devices-title">
+            <div class="panel-head"><h2 id="alert-devices-title" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="icons.svg#phone"/></svg>Appareils avec l'application d'alerte</h2></div>
+            <div class="panel-body">
+              <p class="hint">Avec l'application d'alerte, un téléphone Android ou un ordinateur Windows sonne comme un téléphone aux alarmes de ses zones. Au niveau 1, l'appareil sonne dès qu'une alarme s'ouvre. Au niveau 2, il ne sonne qu'en renfort, si personne n'acquitte à temps, comme les destinataires ; tant qu'il est relié au PSIM, il affiche toutefois l'alarme et permet de l'acquitter avant. « Reçoit hors du site » indique que l'appareil reçoit aussi les alarmes par Google.</p>
+              <div id="alert-devices-status" class="al-block" aria-live="polite"></div>
+              <div id="alert-devices-pairing" class="al-block"></div>
+              <div id="alert-devices-list" class="al-block"><p class="muted">Chargement…</p></div>
+              <div class="al-add"><h3>Ajouter un appareil</h3><div id="alert-devices-add"></div></div>
+            </div>
           </section>
           <section class="panel" aria-labelledby="notif-test-title">
             <div class="panel-head"><h2 id="notif-test-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#megaphone"/></svg>Message de test</h2></div>

@@ -1,0 +1,19 @@
+/* Appareils avec l'application d'alerte (alertdevices.js). Jetons et composants de base.css et admin.css seulement. */
+.al-block { display: grid; gap: var(--s4); min-width: 0; }
+.al-block:empty { display: none; }
+.al-add { padding-top: var(--s4); border-top: 1px solid var(--line); }
+.al-add h3 { margin: 0 0 var(--s3); }
+.al-name { overflow-wrap: anywhere; }
+.al-table .adm-actions-cell .actions { flex-wrap: wrap; }
+table.al-table td.adm-actions-cell { min-width: 14rem; }
+/* Cibles d'au moins 44 px pour les cases et boutons radio de ce panneau. */
+#alert-devices-panel .check { min-height: var(--control-h); }
+
+.al-pairing { display: grid; gap: var(--s3); padding: var(--s4); border: 2px solid var(--brand); border-radius: var(--r-md); background: var(--surface-2); min-width: 0; }
+.al-secret { display: grid; gap: var(--s3); justify-items: start; min-width: 0; }
+.al-secret > p { margin: 0; }
+/* Fond blanc dans les deux thèmes : un QR code sombre sur sombre ne se scanne pas. */
+.al-qr { width: min(280px, 100%); height: auto; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r-md); background: #ffffff; }
+.al-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-width: 0; max-width: 100%; }
+.al-code { font: 700 var(--fs-2xl) / 1.3 ui-monospace, 'Cascadia Mono', Consolas, monospace; letter-spacing: 0.12em; user-select: all; overflow-wrap: anywhere; }
+.al-url { user-select: all; overflow-wrap: anywhere; }

@@ -57,6 +57,7 @@ import type { MountContext, Role } from './types.ts';
 import type { Agents } from './agents.ts';
 import type { Patrols } from './patrols.ts';
 import type { Watches } from './watches.ts';
+import type { AlertDevices } from './alertdevices.ts';
 
 export const SESSION_COOKIE = 'psim_session';
 
@@ -116,6 +117,8 @@ export interface ApiDeps {
   patrols?: Patrols;
   /** Montres connectees des agents (routes /api/watches, voir watches.ts). */
   watches?: Watches;
+  /** Application d'alerte : appareils appaires (routes /api/alert-devices et /api/alert/*, voir alertdevices.ts). */
+  alertDevices?: AlertDevices;
   /** Adresse publique du PSIM (PSIM_PUBLIC_URL) : base des URL d'appairage et d'etiquettes ; sinon celle de la requete. */
   publicUrl?: string;
 }
@@ -1130,7 +1133,7 @@ export function createApp(deps: ApiDeps) {
 
   // ---- Application des agents et rondes (voir docs/AGENTS-RONDES.md) --------------------------
 
-  if (deps.agents || deps.patrols) {
+  if (deps.agents || deps.patrols || deps.alertDevices) {
     const publicOrigin = (() => {
       try {
         return deps.publicUrl ? new URL(deps.publicUrl).origin : null;
@@ -1155,6 +1158,7 @@ export function createApp(deps: ApiDeps) {
     deps.agents?.mount(app, ctx);
     deps.patrols?.mount(app, ctx);
     deps.watches?.mount(app, ctx);
+    deps.alertDevices?.mount(app, ctx);
     if (deps.patrols) mountPatrolReport(app, { reports: deps.reports, report: createPatrolReport({ db }), staff: ctx.staff, audit: (actor, action, ref) => engine.audit(actor, action, ref), actorOf });
   }
 
