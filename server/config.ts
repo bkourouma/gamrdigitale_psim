@@ -191,6 +191,8 @@ export const config = {
     key: env.PSIM_PORTAL_KEY ?? '',
     everyS: num('PSIM_PORTAL_EVERY_S', 300, 0, 86_400),
   },
+  // Adresse du relais des confirmations annoncee aux appareils d'alerte (vide = deduite du portail, voir alertrelay.ts).
+  alertRelayUrl: (env.PSIM_ALERT_RELAY_URL ?? '').trim(),
   // Periode aveugle (PSIM arrete) a partir de laquelle on previent par notification, en secondes.
   gapNotifyS: num('PSIM_GAP_NOTIFY_S', 60),
   logFile: env.PSIM_LOG_FILE === undefined ? production : env.PSIM_LOG_FILE === '1',

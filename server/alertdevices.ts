@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Express, Request, RequestHandler, Response } from 'express';
 import QRCode from 'qrcode';
+import type { DeviceRelay } from './alertrelay.ts';
 import { isRateLimited, recordFailure } from './auth.ts';
 import type { Engine } from './engine.ts';
 import { PsimError } from './errors.ts';
@@ -118,6 +119,8 @@ export interface AlertDevicesDeps {
   fcm: FcmClient | null;
   /** PSIM_PUBLIC_URL, vide si absent. */
   publicUrl: string;
+  /** Coordonnees du relais Internet donnees a un appareil (voir alertrelay.ts) ; absent ou null : pas de relais. */
+  relay?: (deviceId: number) => DeviceRelay | null;
   now?: () => number;
 }
 
@@ -293,9 +296,10 @@ export function createAlertDevices(deps: AlertDevicesDeps) {
   /**
    * Acquittement au nom de l'appareil. 404 hors de sa portee (on ne dit pas si l'alarme existe), 409 si deja acquittee.
    * `ts` : heure du clic (ms epoch), absente ou null pour « maintenant ». Un clic anterieur a la derniere relance est refuse
-   * (409) : la personne n'a pas vu ce qui sonne a present. Le futur relais Internet passera par ici avec son ts.
+   * (409) : la personne n'a pas vu ce qui sonne a present. Le relais Internet (alertrelay.ts) passe par ici avec son ts et
+   * `via` = 'relay', ce que le journal precise.
    */
-  function acknowledge(deviceId: number, incidentId: number, ts?: unknown): AlertAlarm {
+  function acknowledge(deviceId: number, incidentId: number, ts?: unknown, via?: 'relay'): AlertAlarm {
     const device = rowOf(deviceId);
     const alarm = device && isReady(device) ? alarmFor(device, incidentId) : null;
     if (!device || !alarm) throw new PsimError(404, 'Alarme introuvable');
@@ -305,7 +309,7 @@ export function createAlertDevices(deps: AlertDevicesDeps) {
       if (last !== null && ts < last) throw new PsimError(409, 'Alarme relancée depuis');
     }
     deps.engine().acknowledge(incidentId, device.label as string);
-    audit(device.label as string, 'alert_device_ack', { incidentId, details: named(device) });
+    audit(device.label as string, 'alert_device_ack', { incidentId, details: via === 'relay' ? `${named(device)}, par le relais Internet` : named(device) });
     return alarmFor(device, incidentId)!;
   }
 
@@ -623,7 +627,8 @@ export function createAlertDevices(deps: AlertDevicesDeps) {
     app.get('/api/alert/me', requireDevice, (req, res) => {
       const d = deviceOf(req);
       noStore(res);
-      res.json({ deviceId: d.id, label: d.label, level: d.level, siteName: siteName(), push: pushConfig(d), relay: null }); // relay : relais Internet, pas encore disponible
+      // relay : de quoi confirmer hors du site par le portail (jeton propre a l'appareil), ou null.
+      res.json({ deviceId: d.id, label: d.label, level: d.level, siteName: siteName(), push: pushConfig(d), relay: deps.relay?.(d.id as number) ?? null });
     });
     app.put('/api/alert/push-token', requireDevice, small, (req, res) => {
       setPushToken(deviceOf(req), body(req).pushToken);

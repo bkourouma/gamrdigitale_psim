@@ -239,6 +239,8 @@ L'acquittement, ou la clôture, arrête l'escalade. Une confirmation qui rouvre 
 
 **Application d'alerte** (canal « Application d'alerte ») : la personne prévenue reçoit l'alarme sur une application **Android** ou **Windows** qui sonne comme un téléphone ; pas encore sur iPhone, et sans images. Guide pas à pas (mise en service, Firebase facultatif, contrat d'interface) : [docs/APPLICATION-ALERTE.md](docs/APPLICATION-ALERTE.md). Les appareils s'ajoutent dans l'interface (Administration → Personnes prévenues → Appareils avec l'application d'alerte) avec un code d'appairage à usage unique. Réglages : `PSIM_PUBLIC_URL` (adresse https joignable par l'appareil, écrite dans le QR code), et pour la réception hors site par Google, `PSIM_FCM_SERVICE_ACCOUNT_FILE`, `PSIM_FCM_APP_ID`, `PSIM_FCM_API_KEY`, `PSIM_FCM_SENDER_ID` (les quatre vont ensemble).
 
+Pour acquitter « J'ai vu » depuis l'extérieur du site, l'appareil passe par le portail de suivi (relais Internet) : il faut alors le portail en HTTPS public et `PSIM_PORTAL_*` renseignés, avec `PSIM_ALERT_RELAY_URL` si l'adresse donnée aux appareils diffère de `PSIM_PORTAL_URL`. Mise en service et contrat : section 5 et section 6.4 de [docs/APPLICATION-ALERTE.md](docs/APPLICATION-ALERTE.md), protocole dans [docs/PORTAIL.md](docs/PORTAIL.md).
+
 **Démonstration** : la démo lance un faux serveur SMTP et un faux Telegram locaux et **affiche dans le terminal** chaque message (`[courrier]`, `[telegram]`), avec une escalade à 25 s : rien ne quitte la machine.
 
 ## Images jointes aux incidents

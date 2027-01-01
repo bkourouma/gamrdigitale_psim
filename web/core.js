@@ -191,6 +191,7 @@ export const ACTION_LABEL = {
   alert_device_test: 'Essai envoyé à un appareil',
   alert_device_ack: 'Acquitté depuis un appareil',
   alert_device_push_cleared: 'Appareil : réception Google perdue',
+  alert_relay_refused: 'Confirmation par Internet refusée',
   backup_failed: 'Sauvegarde en échec',
   backup_manual: 'Sauvegarde manuelle',
   camera_source_updated: 'Source vidéo modifiée',

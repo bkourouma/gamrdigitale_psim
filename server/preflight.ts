@@ -5,6 +5,7 @@
  * Hors production, les memes constats sont affiches comme avertissements.
  */
 
+import { relayPortalReady, relayUrlProblem } from './alertrelay.ts';
 import { validateHeartbeatUrl } from './heartbeat.ts';
 import { MIN_KEY_LENGTH, SITE_ID_PATTERN, validatePortalUrl } from './portal.ts';
 
@@ -44,7 +45,9 @@ export interface PreflightInput {
   /** Adresse du signal de supervision externe (vide = non configure). */
   heartbeatUrl?: string;
   /** Portail de suivi a distance : adresse, identifiant du site et cle de signature (tous vides = pas de portail). */
-  portal?: { url: string; siteId: string; key: string };
+  portal?: { url: string; siteId: string; key: string; everyS?: number };
+  /** Adresse du relais annoncee aux appareils d'alerte (PSIM_ALERT_RELAY_URL ; vide = deduite du portail). */
+  alertRelayUrl?: string;
   /** Accord explicite pour un broker MQTT ouvert au reseau sans TLS. */
   mqttAllowPlaintext?: boolean;
   /** Serveur SMTP : hote et STARTTLS (pour avertir d'un relais externe en clair). */
@@ -106,6 +109,12 @@ export function preflight(c: PreflightInput): Finding[] {
     if (problem) add(strict, `PSIM_PORTAL_URL ${problem} : le portail ne recevrait rien.`);
     if (p.siteId && !SITE_ID_PATTERN.test(p.siteId)) add(strict, 'PSIM_PORTAL_SITE_ID invalide : 3 a 40 caracteres, minuscules, chiffres et tirets (ex. entrepot-kaloum).');
     if (p.key && p.key.length < MIN_KEY_LENGTH) add(strict, `PSIM_PORTAL_KEY trop courte (${MIN_KEY_LENGTH} caracteres minimum) : elle signe les envois, une cle courte se devine.`);
+  }
+  // Avertissements seulement : le relais est un confort, son absence n'empeche pas la surveillance.
+  if (c.alertRelayUrl) {
+    const problem = relayUrlProblem(c.alertRelayUrl);
+    if (problem) add('warn', `PSIM_ALERT_RELAY_URL ${problem} : le relais Internet n'est pas annonce aux appareils d'alerte.`);
+    else if (!c.portal || !relayPortalReady(c.portal)) add('warn', "PSIM_ALERT_RELAY_URL est defini sans portail de suivi complet (PSIM_PORTAL_URL, PSIM_PORTAL_SITE_ID, PSIM_PORTAL_KEY, PSIM_PORTAL_EVERY_S > 0) : le relais Internet reste coupe.");
   }
   if (c.simEnabled) add(strict, 'Le simulateur est actif (PSIM_SIM_ENABLED) : il permet de declencher de fausses alarmes. Mettre 0 en production.');
   if (c.demoLogin) add(strict, 'Les comptes cliquables de la page de connexion sont actifs (PSIM_DEMO_LOGIN) : les mots de passe seraient lisibles depuis le navigateur.');

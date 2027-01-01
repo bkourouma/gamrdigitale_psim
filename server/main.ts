@@ -67,6 +67,7 @@ import { createAgents, isVirtualDetector } from './agents.ts';
 import { createPatrols } from './patrols.ts';
 import { createWatches } from './watches.ts';
 import { createAlertDevices } from './alertdevices.ts';
+import { createAlertRelay } from './alertrelay.ts';
 import { createFcm } from './fcm.ts';
 import { createVideoService } from './video.ts';
 
@@ -125,7 +126,9 @@ const recipients = createRecipientsService({
 // Chaque envoi transmet sa portee (zone de l'alarme) : un destinataire limite a une zone ne recoit que ses alarmes.
 // Application d'alerte : ses destinataires sont les appareils appaires ; le moteur, cree plus bas, n'est lu qu'a l'usage.
 const fcm = notify.fcm ? createFcm(notify.fcm) : null;
-const alertDevices = createAlertDevices({ db, audit: (actor, action, ref) => engine.audit(actor, action, ref), engine: () => engine, fcm, publicUrl: notify.publicUrl });
+const alertDevices = createAlertDevices({ db, audit: (actor, action, ref) => engine.audit(actor, action, ref), engine: () => engine, fcm, publicUrl: notify.publicUrl, relay: (id) => alertRelay.deviceRelay(id) });
+// Relais Internet des confirmations (appareils hors du site) : releve sortante sur le portail de suivi.
+const alertRelay = createAlertRelay({ db, devices: alertDevices, audit: (actor, action, ref) => engine.audit(actor, action, ref), portal: config.portal, relayUrl: config.alertRelayUrl });
 const channels = [...buildChannels(notify, recipients.effective), alertDevices.channel];
 
 const findings = preflight({
@@ -152,6 +155,7 @@ const findings = preflight({
   ingestToken: config.ingestToken,
   heartbeatUrl: config.heartbeatUrl,
   portal: config.portal,
+  alertRelayUrl: config.alertRelayUrl,
   mqttAllowPlaintext: config.mqttAllowPlaintext,
   smtpHost: config.notify.smtp.host,
   smtpStarttls: config.notify.smtp.starttls,
@@ -790,6 +794,17 @@ server.listen(config.port, config.host, () => {
       : '[psim] portail de suivi : non configure (PSIM_PORTAL_URL)',
   );
   portal.start();
+  {
+    const r = alertRelay.status();
+    console.log(
+      !r.active
+        ? "[psim] relais d'alerte : non configure (portail de suivi complet requis)"
+        : r.announcedHost
+          ? `[psim] relais d'alerte : releve sur ${r.portalHost}, annonce aux appareils (${r.announcedHost})`
+          : `[psim] relais d'alerte : releve active sur ${r.portalHost}, mais non annonce aux appareils (PSIM_ALERT_RELAY_URL, ou portail https public)`,
+    );
+  }
+  alertRelay.start();
   console.log(
     config.cameraCheckS > 0
       ? `[psim] etat des cameras : test de connexion toutes les ${config.cameraCheckS} s (${cameraHealth.status().measured} camera(s) reelle(s))`
@@ -843,6 +858,7 @@ async function shutdown() {
   if (backupTimer) clearInterval(backupTimer);
   heartbeat.stop();
   portal.stop();
+  alertRelay.stop(); // avant db.close() : une reponse tardive du portail ne doit plus rien ecrire
   cameraHealth.stop();
   networkHealth.stop();
   rules.close(); // avant l'arret des flux : leur coupure ne doit plus declencher ni terminer une regle
