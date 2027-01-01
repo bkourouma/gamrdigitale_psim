@@ -161,7 +161,7 @@ internal sealed class AlarmeForm : FenetreBase
         {
             ConnectionState.Injoignable => "⚠ PSIM injoignable : cette liste n'est peut-être plus à jour.",
             ConnectionState.CertificatRefuse => "⚠ Certificat du PSIM refusé : cette liste n'est peut-être plus à jour.",
-            ConnectionState.NonAutorise => "⚠ Cet ordinateur n'est plus autorisé : cette liste n'est plus à jour.",
+            ConnectionState.NonAutorise => "⚠ Poste suspendu ou retiré : cette liste n'est plus à jour.",
             _ => "",
         };
         _bandeau.Text = bandeau;

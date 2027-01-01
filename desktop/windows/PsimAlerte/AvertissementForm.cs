@@ -52,9 +52,9 @@ internal sealed class AvertissementForm : FenetreBase
 
     public void AfficherNonAutorise()
     {
-        _titre.Text = "Cet ordinateur n'est plus autorisé";
+        _titre.Text = "Poste suspendu ou retiré";
         _explication.Text = "Le PSIM refuse cet ordinateur. Les alarmes ne peuvent pas arriver ici.";
-        _quoiFaire.Text = "Que faire : demandez un nouveau code à l'administrateur du PSIM, puis appuyez sur « Associer à nouveau ».";
+        _quoiFaire.Text = "Que faire : appelez l'administrateur du PSIM.\n• Poste suspendu : rien à faire ici, la surveillance reprendra toute seule après sa réactivation.\n• Poste retiré : demandez un nouveau code, puis appuyez sur « Associer à nouveau ».";
         _associer.Visible = true;
         _aide.Visible = false;
     }
