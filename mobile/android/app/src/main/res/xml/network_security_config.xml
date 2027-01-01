@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS obligatoire. Les certificats « utilisateur » sont acceptés : c'est ainsi que
+     l'autorité locale du site (GET /api/agent-cert) est reconnue par l'application. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

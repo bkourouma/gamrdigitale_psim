@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout style="@style/ui_Page">
+
+        <Button
+            android:id="@+id/ui_back"
+            style="@style/ui_ButtonSecondary"
+            android:layout_width="wrap_content"
+            android:layout_marginTop="0dp"
+            android:text="@string/ui_back" />
+
+        <TextView
+            style="@style/ui_Title"
+            android:layout_marginTop="16dp"
+            android:text="@string/ui_cert_title" />
+
+        <TextView
+            style="@style/ui_Text"
+            android:text="@string/ui_cert_intro" />
+
+        <LinearLayout style="@style/ui_Card">
+
+            <TextView
+                style="@style/ui_Subtitle"
+                android:text="@string/ui_cert_step1_title" />
+
+            <TextView
+                style="@style/ui_Text"
+                android:text="@string/ui_cert_step1_text" />
+
+            <TextView
+                style="@style/ui_Text"
+                android:labelFor="@+id/ui_cert_address"
+                android:text="@string/ui_pair_address"
+                android:textStyle="bold" />
+
+            <EditText
+                android:id="@+id/ui_cert_address"
+                style="@style/ui_Field"
+                android:hint="@string/ui_pair_address_hint"
+                android:inputType="textUri" />
+
+            <Button
+                android:id="@+id/ui_cert_download"
+                style="@style/ui_Button"
+                android:text="@string/ui_cert_download" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/ui_Card">
+
+            <TextView
+                style="@style/ui_Subtitle"
+                android:text="@string/ui_cert_step2_title" />
+
+            <TextView
+                style="@style/ui_Text"
+                android:text="@string/ui_cert_step2_text" />
+
+            <Button
+                android:id="@+id/ui_cert_security"
+                style="@style/ui_Button"
+                android:text="@string/ui_cert_security" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/ui_Card">
+
+            <TextView
+                style="@style/ui_Subtitle"
+                android:text="@string/ui_cert_step3_title" />
+
+            <TextView
+                style="@style/ui_Text"
+                android:text="@string/ui_cert_step3_text" />
+
+            <Button
+                android:id="@+id/ui_cert_pair"
+                style="@style/ui_Button"
+                android:text="@string/ui_pair_button" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

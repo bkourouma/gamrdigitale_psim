@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+google-services.json
+
+# La règle « data/ » de la racine ne doit pas masquer le paquet Kotlin « data ».
+!app/src/**/data/

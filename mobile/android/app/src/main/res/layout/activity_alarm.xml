@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le fond « frame » de la racine reste lisible derrière les barres système (bord à bord, Android 15). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/frame"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:id="@+id/ring_alarm_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ground"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/ring_header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/alarm"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:padding="16dp">
+
+            <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_ring_bell"
+                android:tint="@color/on_brand" />
+
+            <TextView
+                android:id="@+id/ring_header_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/ring_header_alarm"
+                android:textColor="@color/on_brand"
+                android:textSize="28sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/ring_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp" />
+        </ScrollView>
+
+        <Button
+            android:id="@+id/ring_ack"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="16dp"
+            android:backgroundTint="@color/alarm"
+            android:minHeight="112dp"
+            android:text="@string/ring_ack"
+            android:textAllCaps="false"
+            android:textColor="@color/on_brand"
+            android:textSize="36sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/ring_done_panel"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/ground"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:fillViewport="true">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="24dp">
+
+                <ImageView
+                    android:id="@+id/ring_done_icon"
+                    android:layout_width="112dp"
+                    android:layout_height="112dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_ring_check"
+                    android:tint="@color/ok_ink" />
+
+                <TextView
+                    android:id="@+id/ring_done_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:text="@string/ring_done_title"
+                    android:textColor="@color/ink"
+                    android:textSize="32sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/ring_done_message"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:accessibilityLiveRegion="polite"
+                    android:gravity="center"
+                    android:textColor="@color/ink"
+                    android:textSize="22sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <Button
+            android:id="@+id/ring_close"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="16dp"
+            android:backgroundTint="@color/brand"
+            android:minHeight="80dp"
+            android:text="@string/ring_close"
+            android:textAllCaps="false"
+            android:textColor="@color/on_brand"
+            android:textSize="28sp" />
+    </LinearLayout>
+</FrameLayout>
