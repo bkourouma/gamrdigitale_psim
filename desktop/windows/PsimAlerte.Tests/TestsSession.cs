@@ -232,14 +232,14 @@ internal static class TestsSession
             });
         }
 
-        b.TestAsync("règle 6 : 401 => NonAutorise, alarme nouvelle quand même signalée", async () =>
+        b.TestAsync("401 sur un acquittement : la lecture 200 l'emporte, l'entrée reste en file", async () =>
         {
             var m = await EnAlarme();
             m.Session.JaiVu();
             m.Api.AcquitteEchoue(PsimErrorKind.NonAutorise);
             m.Api.Rend(A("1"), A("2"));
             var v = await m.Tick();
-            Verif.Egal(ConnectionState.NonAutorise, v.Connexion);
+            Verif.Egal(ConnectionState.Connecte, v.Connexion);
             Verif.Egal(1, v.AcquittementsEnAttente);
             Verif.Vrai(Sonne(v, "2"));
         });
@@ -255,6 +255,101 @@ internal static class TestsSession
             Verif.Faux(v.AlerteInjoignable);
             Verif.Egal(null, v.InjoignableDepuis);
             Verif.Vrai(v.DoitSonner);
+        });
+
+        b.TestAsync("suspendu puis réactivé : reprise seule, l'alarme sonne", async () =>
+        {
+            var m = new Monde();
+            m.Api.Tombe(PsimErrorKind.NonAutorise);
+            Verif.Egal(ConnectionState.NonAutorise, (await m.Tick()).Connexion);
+            m.Api.Rend(A("1"));
+            m.Temps.Avancer(30_000);
+            var v = await m.Tick();
+            Verif.Egal(ConnectionState.Connecte, v.Connexion);
+            Verif.Egal(null, v.DetailConnexion);
+            Verif.Vrai(v.DoitSonner);
+            Verif.Vrai(v.NouvelleAlerte);
+        });
+
+        b.TestAsync("suspendu : aucun appel réseau avant 30 s, un à 30 s, cadence normale après la reprise", async () =>
+        {
+            var m = new Monde();
+            m.Api.Tombe(PsimErrorKind.NonAutorise);
+            await m.Tick();
+            m.Api.Appels.Clear();
+            for (var i = 0; i < 9; i++)
+            {
+                m.Temps.Avancer(3_000);
+                Verif.Egal(ConnectionState.NonAutorise, (await m.Tick()).Connexion);
+            }
+
+            m.Temps.Avancer(2_999);
+            await m.Tick();
+            Verif.Egal(0, m.Api.Appels.Count);
+            m.Temps.Avancer(1);
+            await m.Tick();
+            Verif.Suite(["lire"], m.Api.Appels);
+            m.Temps.Avancer(3_000);
+            await m.Tick();
+            Verif.Egal(1, m.Api.Appels.Count, "toujours refusé : de nouveau 30 s");
+
+            m.Api.Rend();
+            m.Temps.Avancer(27_000);
+            await m.Tick();
+            m.Api.Appels.Clear();
+            await m.Tick();
+            m.Temps.Avancer(3_000);
+            await m.Tick();
+            Verif.Suite(["lire", "lire"], m.Api.Appels);
+        });
+
+        b.TestAsync("suspendu : horloge reculée, les essais ne sont pas bloqués", async () =>
+        {
+            var m = new Monde();
+            m.Api.Tombe(PsimErrorKind.NonAutorise);
+            await m.Tick();
+            m.Temps.Avancer(-3_600_000);
+            m.Api.Appels.Clear();
+            await m.Tick();
+            Verif.Suite(["lire"], m.Api.Appels);
+        });
+
+        b.TestAsync("« J'ai vu » pendant la suspension : une nouvelle alarme sonne à la reprise", async () =>
+        {
+            var m = await EnAlarme();
+            m.Api.Tombe(PsimErrorKind.NonAutorise);
+            Verif.Vrai((await m.Tick()).DoitSonner, "la dernière liste connue continue de sonner");
+            Verif.Faux(m.Session.JaiVu().DoitSonner);
+            m.Api.Appels.Clear();
+            m.Temps.Avancer(3_000);
+            await m.Tick();
+            Verif.Egal(0, m.Api.Appels.Count);
+            m.Api.Rend(A("1", ring: false), A("2"));
+            m.Temps.Avancer(27_000);
+            var v = await m.Tick();
+            Verif.Suite(["ack 1", "lire"], m.Api.Appels);
+            Verif.Egal(ConnectionState.Connecte, v.Connexion);
+            Verif.Vrai(Sonne(v, "2"));
+            Verif.Faux(Sonne(v, "1"));
+            Verif.Vrai(v.NouvelleAlerte);
+        });
+
+        b.TestAsync("suspendu : le silence compté expire entre deux essais, sans appel réseau", async () =>
+        {
+            var m = await EnAlarme();
+            m.Session.JaiVu();
+            m.Api.AcquitteEchoue(PsimErrorKind.NonAutorise);
+            m.Api.Tombe(PsimErrorKind.NonAutorise);
+            await m.Tick(); // premier refus : les deux minutes partent
+            m.Temps.Avancer(100_000);
+            Verif.Faux((await m.Tick()).DoitSonner); // essai, encore refusé
+            m.Temps.Avancer(20_000);
+            m.Api.Appels.Clear();
+            var v = await m.Tick();
+            Verif.Egal(0, m.Api.Appels.Count);
+            Verif.Vrai(v.DoitSonner);
+            Verif.Vrai(v.NouvelleAlerte);
+            Verif.Egal(ConnectionState.NonAutorise, v.Connexion);
         });
 
         b.TestAsync("erreur serveur sur un acquittement : les autres partent, le fautif passe en fin", async () =>

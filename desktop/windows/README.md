@@ -96,6 +96,11 @@ qui l'a créée. Elle ne peut pas être lue par un autre compte.
 
 **Ordinateur perdu ou volé :** l'administrateur révoque l'appareil dans le PSIM.
 
+**« Poste suspendu ou retiré » :** le PSIM refuse l'ordinateur et les alarmes
+n'arrivent plus. L'application réessaie toutes les 30 secondes. Si le poste était
+seulement suspendu, la surveillance reprend toute seule après sa réactivation.
+S'il a été retiré, il faut l'associer à nouveau.
+
 ---
 
 ## Partie technique

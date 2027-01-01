@@ -248,7 +248,7 @@ internal sealed class ContexteZone : ApplicationContext
             // Une alarme qui sonne garde l'écran ; l'avertissement viendra ensuite.
             if (_refusSignale || vue.DoitSonner) return;
             _refusSignale = true;
-            Bulle("Cet ordinateur n'est plus autorisé", "Les alarmes n'arrivent plus ici.");
+            Bulle("Poste suspendu ou retiré", "Les alarmes n'arrivent plus ici.");
             var f = FenetreAvertissement();
             f.AfficherNonAutorise();
             f.Surgir();
@@ -298,7 +298,7 @@ internal sealed class ContexteZone : ApplicationContext
                 ConnectionState.Connecte => ($"Connecté au PSIM de {_reglages?.SiteName}", Forme.Coche),
                 ConnectionState.Injoignable => ("PSIM injoignable", Forme.Triangle),
                 ConnectionState.CertificatRefuse => ("Certificat du PSIM refusé", Forme.Triangle),
-                ConnectionState.NonAutorise => ("Cet ordinateur n'est plus autorisé", Forme.Triangle),
+                ConnectionState.NonAutorise => ("Poste suspendu ou retiré", Forme.Triangle),
                 _ => ("Connexion au PSIM en cours…", Forme.Attente),
             };
         }

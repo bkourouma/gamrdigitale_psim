@@ -38,6 +38,7 @@ public sealed class AlertSession
     private const long BudgetRelaisMs = 5_000;
     private const long AgeMaxRelaisMs = 24 * 3_600_000;
     private const long SilenceApresErreurMs = 120_000;
+    private const long RepriseApresRefusMs = 30_000;
 
     private readonly IPsimApi _api;
     private readonly IAckStore _store;
@@ -63,6 +64,7 @@ public sealed class AlertSession
     private ConnectionState _connexion = ConnectionState.Demarrage;
     private string? _detail;
     private long? _debutPanne;
+    private long _refuseMs; // dernière lecture refusée (401), tant que Connexion est NonAutorise
     private long _decalageMs; // horloge du PSIM moins horloge du PC
     private RelayInfo? _infoRelais;
     private long? _prochaineLectureRelais;
@@ -110,26 +112,37 @@ public sealed class AlertSession
     /// <summary>
     /// Un tour de surveillance : envoie les acquittements en attente puis lit les alarmes. Les erreurs du PSIM ne sont
     /// pas levées, elles changent <see cref="SessionView.Connexion"/>. Seule l'annulation par l'appelant se propage.
+    ///
+    /// Un 401 peut n'être qu'une suspension : on continue de sonder, mais le réseau n'est sollicité que toutes les 30 s ;
+    /// entre deux essais le tour ne fait que recalculer la vue.
     /// </summary>
     public async Task<SessionView> TickAsync(CancellationToken ct = default)
     {
         // Le tour précédent attend encore le réseau : vue courante, sans redéclencher l'annonce d'une alerte.
         if (_tickEnCours) return View with { NouvelleAlerte = false };
 
+        // Les deux minutes d'un silence compté continuent de courir : la vue est recalculée même sans réseau.
+        if (_connexion == ConnectionState.NonAutorise
+            && EnPause(_refuseMs + RepriseApresRefusMs, _horloge(), RepriseApresRefusMs))
+        {
+            ct.ThrowIfCancellationRequested();
+            return _vue = Construire();
+        }
+
         _tickEnCours = true;
         try
         {
             // Ce qui devait partir à ce tour : un « J'ai vu » cliqué ensuite n'a pas encore eu sa chance.
             var aEnvoyer = _file.ToArray();
-            var refuse = await EnvoyerAcquittementsAsync(ct);
+            await EnvoyerAcquittementsAsync(ct);
+            // La lecture fait foi sur l'état de la connexion : un 200 l'emporte sur un 401 reçu par un acquittement.
             var lu = await LireAlarmesAsync(ct);
             if (lu) CompterLesEnvoisManques(aEnvoyer);
             // Le 409 peut signifier « relancée depuis votre clic » : sans confirmation lue, l'alarme doit resonner.
             _suspendues.Clear();
-            if (refuse is not null) Echec(ConnectionState.NonAutorise, refuse);
             var vue = _vue = Construire();
             // Non attendu : la lecture de /me ne doit jamais retarder la sonnerie d'une alarme.
-            if (lu && refuse is null) _ = RafraichirRelaisAsync(ct);
+            if (lu) _ = RafraichirRelaisAsync(ct);
             return vue;
         }
         finally
@@ -169,8 +182,7 @@ public sealed class AlertSession
         return _vue = Construire();
     }
 
-    /// <returns>Le message du PSIM si l'appareil n'est plus autorisé, sinon null.</returns>
-    private async Task<string?> EnvoyerAcquittementsAsync(CancellationToken ct)
+    private async Task EnvoyerAcquittementsAsync(CancellationToken ct)
     {
         var echoues = new HashSet<string>(StringComparer.Ordinal);
         var horsDAtteinte = false;
@@ -224,7 +236,8 @@ public sealed class AlertSession
                     LancerSilenceCompte(acq.Key);
                 }
 
-                if (genre == PsimErrorKind.NonAutorise) return e.Message;
+                // Appareil refusé : ni les suivants ni le relais.
+                if (genre == PsimErrorKind.NonAutorise) return;
                 if (genre is PsimErrorKind.Serveur or PsimErrorKind.ReponseIllisible) echoues.Add(acq.Key);
                 horsDAtteinte = genre is PsimErrorKind.Injoignable or PsimErrorKind.Certificat;
                 // PSIM hors d'atteinte ou saturé : inutile d'attendre un délai par acquittement avant la suite.
@@ -235,7 +248,6 @@ public sealed class AlertSession
         // PSIM hors d'atteinte : toute la file passe par le relais. Sinon seulement ce que le PSIM n'a pas su traiter.
         await EnvoyerParRelaisAsync(
             _file.Where(a => !a.EnvoyeParInternet && (horsDAtteinte || echoues.Contains(a.Key))).ToArray(), ct);
-        return null;
     }
 
     private async Task EnvoyerParRelaisAsync(IReadOnlyList<PendingAck> acks, CancellationToken ct)
@@ -361,6 +373,7 @@ public sealed class AlertSession
         }
         catch (PsimException e)
         {
+            if (e.Kind == PsimErrorKind.NonAutorise) _refuseMs = _horloge();
             Echec(e.Kind switch
             {
                 PsimErrorKind.NonAutorise => ConnectionState.NonAutorise,

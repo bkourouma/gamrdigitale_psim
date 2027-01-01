@@ -197,7 +197,7 @@ public sealed class PsimClient : IPsimApi, IDisposable
     {
         var (genre, phrase) = statut switch
         {
-            401 => (PsimErrorKind.NonAutorise, "Cet appareil n'est plus autorisé par le PSIM."),
+            401 => (PsimErrorKind.NonAutorise, "Poste suspendu ou retiré."),
             408 => (PsimErrorKind.Injoignable, "Le PSIM ne répond pas (délai dépassé)."),
             429 => (PsimErrorKind.TropDEssais, "Trop d'essais. Patientez une minute puis recommencez."),
             >= 400 and < 500 => (PsimErrorKind.Refuse, "Le PSIM a refusé la demande."),
