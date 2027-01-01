@@ -220,10 +220,10 @@ class AlarmActivity : Activity() {
                     sent && channel == AckChannel.INTERNET -> R.string.ring_done_internet
                     // Abandonné sans envoi : le PSIM a répondu que c'était déjà fait.
                     sent && channel == null -> R.string.ring_done_already_handled
-                    status.revoked -> {
+                    status.suspended -> {
                         icon = R.drawable.ic_ring_warning
                         color = R.color.alarm_ink
-                        R.string.ring_done_revoked
+                        R.string.ring_done_suspended
                     }
                     else -> {
                         icon = R.drawable.ic_ring_clock

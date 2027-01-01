@@ -8,6 +8,11 @@
     <string name="ring_channel_alarm_help">Alarmes de sécurité du site. Ne désactivez pas.</string>
     <string name="ring_channel_info">Informations</string>
     <string name="ring_channel_info_help">Messages du PSIM qui ne font pas sonner.</string>
+    <string name="ring_channel_stopped">Arrêt de la surveillance</string>
+    <string name="ring_channel_stopped_help">Prévient quand le téléphone ne surveille plus les alarmes. Ne désactivez pas.</string>
+
+    <string name="ring_stopped_title">Surveillance arrêtée</string>
+    <string name="ring_stopped_text">Touchez pour la relancer</string>
 
     <string name="ring_state_ok">Surveillance active</string>
     <string name="ring_state_ok_help">Le téléphone sonnera en cas d\'alarme.</string>
@@ -21,8 +26,8 @@
     <string name="ring_state_certificate_help">Les alarmes n\'arrivent pas. Ouvrez l\'application.</string>
     <string name="ring_state_key">Surveillance arrêtée</string>
     <string name="ring_state_key_help">Les alarmes n\'arrivent pas. Ouvrez l\'application et associez à nouveau ce téléphone.</string>
-    <string name="ring_state_revoked">Ce téléphone a été retiré</string>
-    <string name="ring_state_revoked_help">Il ne reçoit plus les alarmes. Voyez avec votre responsable.</string>
+    <string name="ring_state_suspended">Appareil suspendu ou retiré</string>
+    <string name="ring_state_suspended_help">Reprise automatique si ce téléphone est réactivé. Sinon, demandez un nouveau code.</string>
     <string name="ring_state_test">Essai de sonnerie</string>
     <string name="ring_state_test_help">Ce téléphone n\'est pas encore relié au PSIM.</string>
     <string name="ring_state_unpaired">Téléphone non relié</string>
@@ -52,6 +57,6 @@
     <string name="ring_done_pending">Confirmation en attente : elle partira dès que possible</string>
     <string name="ring_done_already_handled">Le PSIM n’a pas retenu cette confirmation. Si l’alarme est encore à traiter, le téléphone sonnera de nouveau.</string>
     <string name="ring_done_handled_elsewhere">Cette alarme était déjà prise en charge au PSIM.</string>
-    <string name="ring_done_revoked">Confirmation non envoyée : ce téléphone a été retiré.</string>
+    <string name="ring_done_suspended">Confirmation non envoyée : appareil suspendu ou retiré. Elle partira si ce téléphone est réactivé.</string>
     <string name="ring_close">Fermer</string>
 </resources>

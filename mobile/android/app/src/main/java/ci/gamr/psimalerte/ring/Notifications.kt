@@ -15,6 +15,7 @@ import ci.gamr.psimalerte.R
 import ci.gamr.psimalerte.core.RingItem
 import ci.gamr.psimalerte.data.CenterStatus
 import ci.gamr.psimalerte.data.Reachability
+import ci.gamr.psimalerte.ui.MainActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,10 +23,11 @@ import java.util.Locale
 /** Titre et texte de la notification permanente. */
 internal data class ServiceContent(val title: String, val text: String)
 
-/** Canaux et notifications : surveillance (discrète), alarme (plein écran), information simple. */
+/** Canaux et notifications : surveillance (discrète), alarme (plein écran), information simple, arrêt. */
 object Notifications {
     internal const val SERVICE_ID = 1
     internal const val ALARM_ID = 2
+    private const val STOPPED_ID = 3
     private const val INFO_TAG = "info"
 
     private const val TAG = "PsimSonnerie"
@@ -33,11 +35,13 @@ object Notifications {
     private const val CHANNEL_ALARM = "psim_alarme"
     private const val CHANNEL_ALARM_DND = "psim_alarme_npd"
     private const val CHANNEL_INFO = "psim_information"
+    private const val CHANNEL_STOPPED = "psim_arret"
 
     private const val REQUEST_OPEN_APP = 1
     private const val REQUEST_OPEN_ALARM = 2
     private const val REQUEST_ACK = 3
     private const val REQUEST_REPOST = 4
+    private const val REQUEST_RESTART = 5
 
     private const val IMMUTABLE = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -64,6 +68,14 @@ object Notifications {
             )
             info.description = context.getString(R.string.ring_channel_info_help)
             manager.createNotificationChannel(info)
+
+            val stopped = NotificationChannel(
+                CHANNEL_STOPPED,
+                context.getString(R.string.ring_channel_stopped),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            stopped.description = context.getString(R.string.ring_channel_stopped_help)
+            manager.createNotificationChannel(stopped)
 
             manager.createNotificationChannel(
                 alarmChannel(context, CHANNEL_ALARM, R.string.ring_channel_alarm, false),
@@ -103,9 +115,9 @@ object Notifications {
                 context.getString(R.string.ring_state_key),
                 context.getString(R.string.ring_state_key_help),
             )
-            status.revoked -> ServiceContent(
-                context.getString(R.string.ring_state_revoked),
-                context.getString(R.string.ring_state_revoked_help),
+            status.suspended -> ServiceContent(
+                context.getString(R.string.ring_state_suspended),
+                context.getString(R.string.ring_state_suspended_help),
             )
             status.reachability == Reachability.BAD_CERTIFICATE -> ServiceContent(
                 context.getString(R.string.ring_state_certificate),
@@ -124,7 +136,7 @@ object Notifications {
                 context.getString(R.string.ring_state_connecting_help),
             )
         }
-        if (status.pendingAcks == 0 || status.revoked) return content
+        if (status.pendingAcks == 0) return content
         return content.copy(text = content.text + " " + context.getString(R.string.ring_state_pending_ack))
     }
 
@@ -191,6 +203,39 @@ object Notifications {
             .setAutoCancel(true)
         openApp(context)?.let { builder.setContentIntent(it) }
         post(context, INFO_TAG, System.currentTimeMillis().toInt(), builder.build())
+    }
+
+    /** La surveillance n'a pas pu démarrer : toucher la notification ouvre l'application, qui la relance. */
+    internal fun showStopped(context: Context) {
+        try {
+            ensureChannels(context)
+            val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val open = PendingIntent.getActivity(context, REQUEST_RESTART, intent, IMMUTABLE)
+            val text = context.getString(R.string.ring_stopped_text)
+            val notification = Notification.Builder(context, CHANNEL_STOPPED)
+                .setSmallIcon(R.drawable.ic_stat_alert)
+                .setContentTitle(context.getString(R.string.ring_stopped_title))
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setColor(context.getColor(R.color.alarm))
+                .setCategory(Notification.CATEGORY_ERROR)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build()
+            post(context, null, STOPPED_ID, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "Arrêt de la surveillance non notifié", e)
+        }
+    }
+
+    internal fun cancelStopped(context: Context) {
+        try {
+            manager(context)?.cancel(STOPPED_ID)
+        } catch (e: Exception) {
+            Log.w(TAG, "Notification d'arrêt non retirée", e)
+        }
     }
 
     private fun alarm(context: Context, items: List<RingItem>): Notification {

@@ -13,12 +13,14 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import ci.gamr.psimalerte.core.PollPolicy
 import ci.gamr.psimalerte.data.AlertCenter
 import ci.gamr.psimalerte.data.Reachability
 
 /**
  * Service au premier plan : interroge le PSIM en boucle et fait sonner. Il reste tant que le téléphone est appairé
  * ou que quelque chose sonne. Le PSIM tient l'appareil pour injoignable après 60 s : ne jamais dépasser ce délai.
+ * Si Android l'arrête, [WatchdogReceiver] le relance.
  */
 class AlertService : Service() {
 
@@ -43,13 +45,15 @@ class AlertService : Service() {
     private val poll = object : Runnable {
         override fun run() {
             val started = SystemClock.elapsedRealtime()
-            var interval = SLOW_MS
+            var interval = PollPolicy.SLOW_MS
             try {
-                // Appareil retiré : plus aucun sondage, mais la sonnerie est toujours entretenue.
-                if (!center.status().revoked) center.sync()
+                // Avant le sondage : une panne de celui-ci ne doit pas laisser le chien de garde sans échéance.
+                armWatchdog()
+                // Même suspendu : c'est la première réponse réussie qui fait reprendre.
+                center.sync()
                 val status = center.status()
                 val reachable = status.reachability == Reachability.OK || status.reachability == Reachability.UNKNOWN
-                if (reachable && !status.revoked) interval = FAST_MS
+                interval = PollPolicy.interval(status.suspended, reachable)
             } catch (e: Exception) {
                 Log.w(TAG, "Sondage interrompu", e)
             }
@@ -77,6 +81,8 @@ class AlertService : Service() {
         // Toujours en premier : Android tue l'application si un démarrage n'est pas suivi de startForeground.
         if (!goForeground()) {
             Ringer.refresh(this)
+            inForeground = false
+            reportStopped(applicationContext)
             stopping = true
             stopSelf(startId)
             return START_NOT_STICKY
@@ -88,6 +94,7 @@ class AlertService : Service() {
         }
         stopRequested = false
         stopping = false
+        armWatchdog()
         if (intent?.action == ACTION_REPOST) Ringer.repost(this)
         update()
         if (!stopping) {
@@ -100,7 +107,9 @@ class AlertService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        // Le chien de garde n'est pas annulé ici : c'est lui qui relance un service arrêté par Android.
         stopping = true
+        inForeground = false
         if (instance === this) instance = null
         center.removeListener(listener)
         loop.removeCallbacksAndMessages(null)
@@ -122,6 +131,8 @@ class AlertService : Service() {
             startForeground(Notifications.SERVICE_ID, notification)
         }
         shownContent = content
+        inForeground = true
+        Notifications.cancelStopped(this)
         true
     } catch (e: Exception) {
         Log.w(TAG, "Premier plan refusé", e)
@@ -139,11 +150,21 @@ class AlertService : Service() {
             stopSelf(lastStartId)
             return
         }
-        if (!status.revoked || ringing) holdLocks() else releaseLocks()
+        // Suspendu compris : sans le processeur et le Wi-Fi, le sondage lent s'endormirait.
+        holdLocks()
         val content = Notifications.serviceContent(this, status, ringing)
         if (content != shownContent) {
             shownContent = content
             Notifications.updateService(this, content)
+        }
+    }
+
+    /** Appelable de tout thread. Sans appairage enregistré, il n'y a rien à relancer. */
+    private fun armWatchdog() {
+        try {
+            if (center.status().baseUrl != null) WatchdogReceiver.arm(this)
+        } catch (e: Exception) {
+            Log.w(TAG, "Chien de garde non armé", e)
         }
     }
 
@@ -188,8 +209,6 @@ class AlertService : Service() {
         internal const val ACTION_REPOST = "ci.gamr.psimalerte.ring.REPOST"
 
         private const val TAG = "PsimSonnerie"
-        private const val FAST_MS = 5_000L
-        private const val SLOW_MS = 15_000L
         private const val MIN_GAP_MS = 1_000L
         private const val WAKE_MS = 10 * 60_000L
 
@@ -199,7 +218,13 @@ class AlertService : Service() {
         @Volatile
         private var stopRequested = false
 
-        /** Sans danger de n'importe où, autant de fois qu'on veut. Refusé par Android : sonne quand même. */
+        /** Vrai tant que le service est au premier plan : un démarrage refusé n'arrête alors rien. */
+        @Volatile
+        private var inForeground = false
+
+        /**
+         * Sans danger de n'importe où, autant de fois qu'on veut. Refusé par Android : sonne quand même, et le dit.
+         */
         fun start(context: Context) {
             val app = context.applicationContext
             stopRequested = false
@@ -208,6 +233,18 @@ class AlertService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "Démarrage du service refusé", e)
                 Ringer.refresh(app)
+                if (!inForeground) reportStopped(app)
+            }
+        }
+
+        /** Appairé mais sans service : le chien de garde retentera, et une notification permet de relancer. */
+        private fun reportStopped(app: Context) {
+            try {
+                if (AlertCenter.get(app).status().baseUrl == null) return
+                WatchdogReceiver.arm(app)
+                Notifications.showStopped(app)
+            } catch (e: Exception) {
+                Log.w(TAG, "Arrêt de la surveillance non signalé", e)
             }
         }
 

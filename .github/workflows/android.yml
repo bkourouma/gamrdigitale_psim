@@ -2,7 +2,7 @@ name: Application Android
 
 on:
   push:
-    branches: ['orch/**']
+    branches: ['main', 'orch/**']
     paths: ['mobile/android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 

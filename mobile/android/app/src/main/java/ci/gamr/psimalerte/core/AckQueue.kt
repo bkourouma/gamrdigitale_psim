@@ -4,13 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Que faire d'un acquittement après la réponse du PSIM. */
-enum class AckDecision { REMOVE, RETRY, REVOKED }
+enum class AckDecision { REMOVE, RETRY, UNAUTHORIZED }
 
 object AckPolicy {
     /** [status] : code HTTP, ou null sans réponse (réseau, certificat, réponse illisible). */
     fun decide(status: Int?): AckDecision = when (status) {
         null -> AckDecision.RETRY
-        401 -> AckDecision.REVOKED
+        // Appareil suspendu ou retiré : rien ne prouve que c'est définitif, l'entrée reste en file.
+        401 -> AckDecision.UNAUTHORIZED
         // Succès, alarme close (404), ou refus (409 : déjà acquittée, ou relancée depuis « J'ai vu »).
         in 200..299, 404, 409 -> AckDecision.REMOVE
         else -> AckDecision.RETRY
