@@ -115,6 +115,18 @@ CREATE TABLE IF NOT EXISTS session (
   epoch INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
+-- Confirmations d'alarme en attente d'etre relevees par le PSIM du site (relay.ts). AUTOINCREMENT : un identifiant n'est
+-- jamais reutilise, donc un « done » rejoue ne peut pas supprimer une confirmation plus recente.
+CREATE TABLE IF NOT EXISTS relay_ack (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_id TEXT NOT NULL REFERENCES site(id) ON DELETE CASCADE,
+  device_id INTEGER NOT NULL,
+  incident_id INTEGER NOT NULL,
+  ts INTEGER NOT NULL,
+  sig TEXT NOT NULL,
+  UNIQUE (site_id, device_id, incident_id, ts, sig)
+);
+CREATE INDEX IF NOT EXISTS relay_ack_by_ts ON relay_ack(ts);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER NOT NULL,

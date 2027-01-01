@@ -5,9 +5,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import { MAX_SKEW_MS } from '../../server/portal.ts';
 import { checkCredentials, clearFailures, createSession, destroySession, isThrottled, principalFor, recordFailure, setPassword, visibleSite, visibleSites } from './accounts.ts';
 import type { Principal } from './accounts.ts';
+import { RELAY_ACK_PATH, RELAY_PULL_PATH, RELAY_TOKEN_HEADER } from '../relayproto.ts';
 import { writeAudit } from './db.ts';
 import { groupDetail, groupsOverview, scopeOf, withGroupPaths } from './groupviews.ts';
 import { authenticateIngest, parseSummary, storeSummary } from './ingest.ts';
+import { addressKey, createRateLimiter } from './ratelimit.ts';
+import { RELAY_ACK_BODY_LIMIT, RELAY_MAX_ACKS_PER_MIN, RELAY_MAX_PULLS_PER_MIN, RELAY_MAX_REFUSALS_PER_MIN, RELAY_PULL_BODY_LIMIT, ackTimeAccepted, dropAcks, enqueueAck, parseAck, parsePull, pendingAcks, relayTokenAccepted } from './relay.ts';
 import { RANGES, overview, siteCards, siteDetail } from './views.ts';
 
 export const SESSION_COOKIE = 'portal_session';
@@ -91,6 +94,90 @@ export function createPortalApp(options: PortalAppOptions) {
     const result = storeSummary(db, auth.site.id, parsed.summary, t);
     res.json({ ok: true, result });
   });
+
+  // ------------------------------------------------------------ relais des confirmations d'alarme (sans session)
+
+  const rawText = (req: Request) => (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '');
+  const smallBody = (limit: number) => express.raw({ type: () => true, limit, inflate: false });
+
+  function tooMany(res: Response, waitMs: number): void {
+    res.setHeader('Retry-After', String(Math.ceil(waitMs / 1000)));
+    res.status(429).json({ error: 'trop de demandes' });
+  }
+
+  /**
+   * Refus d'une route du relais. La limite par adresse ne compte que les REFUS, et s'applique APRES la verification : des
+   * telephones partagent souvent une adresse publique (operateur mobile), et un tiers qui inonde depuis la meme adresse ne
+   * doit pas empecher un appareil legitime de confirmer une alarme. Verifier coute quelques empreintes et une lecture ; un
+   * refus n'ecrit jamais en base, et au plus une ligne par minute dans la console.
+   */
+  function relayRefusals(path: string) {
+    const perAddress = createRateLimiter(RELAY_MAX_REFUSALS_PER_MIN);
+    let count = 0;
+    let loggedAt = -Infinity;
+    return (req: Request, res: Response, status: number, error: string): void => {
+      const t = now();
+      count++;
+      if (Math.abs(t - loggedAt) >= 60_000) {
+        console.warn(`[portail] ${path} : ${count} demande(s) refusee(s) depuis la derniere ligne (derniere : ${status})`);
+        count = 0;
+        loggedAt = t;
+      }
+      const waitMs = perAddress.hit(addressKey(req.ip), t);
+      if (waitMs > 0) return tooMany(res, waitMs);
+      res.status(status).json({ error });
+    };
+  }
+  type Refuse = ReturnType<typeof relayRefusals>;
+
+  /** Corps trop gros, compresse ou interrompu : compte comme un refus. Une erreur interne suit le chemin commun. */
+  const refusedBody = (refuse: Refuse) => (err: Error & { status?: number }, req: Request, res: Response, next: NextFunction) => {
+    const status = err.status ?? 500;
+    if (status >= 500) return next(err);
+    refuse(req, res, status, status === 413 ? 'Corps trop volumineux' : 'Requete invalide');
+  };
+
+  const refuseAck = relayRefusals(RELAY_ACK_PATH);
+  const acksPerDevice = createRateLimiter(RELAY_MAX_ACKS_PER_MIN);
+  app.post(
+    RELAY_ACK_PATH,
+    smallBody(RELAY_ACK_BODY_LIMIT),
+    (req: Request, res: Response) => {
+      const t = now();
+      const ack = parseAck(rawText(req));
+      if (!ack) return refuseAck(req, res, 400, 'demande invalide');
+      if (!relayTokenAccepted(db, master, ack.siteId, ack.deviceId, req.headers[RELAY_TOKEN_HEADER])) return refuseAck(req, res, 401, 'refuse');
+      const waitMs = acksPerDevice.hit(`${ack.siteId}|${ack.deviceId}`, t);
+      if (waitMs > 0) return tooMany(res, waitMs);
+      // Le PSIM refuserait cette confirmation : mieux vaut le dire a l'appareil que lui repondre « transmis ».
+      if (!ackTimeAccepted(ack.ts, t)) return refuseAck(req, res, 400, "horloge : l'heure de la confirmation est trop eloignee de celle du portail");
+      const result = enqueueAck(db, ack.siteId, ack, t);
+      if (result === 'full') return refuseAck(req, res, 429, 'trop de confirmations en attente');
+      if (result === 'queued') console.log(`[portail] confirmation d'alarme en attente : site ${ack.siteId}, appareil ${ack.deviceId}, incident ${ack.incidentId}`);
+      res.status(202).json({ status: 'queued' });
+    },
+    refusedBody(refuseAck),
+  );
+
+  const refusePull = relayRefusals(RELAY_PULL_PATH);
+  const pullsPerSite = createRateLimiter(RELAY_MAX_PULLS_PER_MIN);
+  app.post(
+    RELAY_PULL_PATH,
+    smallBody(RELAY_PULL_BODY_LIMIT),
+    (req: Request, res: Response) => {
+      const t = now();
+      const body = rawText(req);
+      const auth = authenticateIngest(db, master, req.headers, body, t);
+      if (!auth.ok) return refusePull(req, res, auth.status, auth.error);
+      const waitMs = pullsPerSite.hit(auth.site.id, t);
+      if (waitMs > 0) return tooMany(res, waitMs);
+      const done = parsePull(body);
+      if (!done) return refusePull(req, res, 400, 'demande invalide');
+      dropAcks(db, auth.site.id, done);
+      res.json({ acks: pendingAcks(db, auth.site.id, t) });
+    },
+    refusedBody(refusePull),
+  );
 
   // ------------------------------------------------------------ le reste : JSON, meme origine, session
 

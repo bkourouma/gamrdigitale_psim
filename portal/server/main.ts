@@ -9,6 +9,7 @@ import { createPortalApp } from './api.ts';
 import { config } from './config.ts';
 import { openPortalDb } from './db.ts';
 import { loadMasterKey } from './keys.ts';
+import { purgeRelayAcks } from './relay.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const dataDir = resolve(root, '..', config.dataDir);
@@ -32,7 +33,13 @@ const db = openPortalDb(join(dataDir, 'portal.db'));
 const master = loadMasterKey(dataDir, config.masterKey);
 const app = createPortalApp({ db, master, staleAfterMs: config.staleAfterS * 1000, cookieSecure: config.cookieSecure, trustProxy: config.trustProxy, webDir: join(root, 'web') });
 
-const purgeTimer = setInterval(() => purgeSessions(db), 3_600_000);
+function purge(): void {
+  purgeSessions(db);
+  purgeRelayAcks(db);
+}
+// Aussi au demarrage : un portail relance plus souvent que toutes les heures ne purgerait jamais.
+purge();
+const purgeTimer = setInterval(purge, 3_600_000);
 const server = app.listen(config.port, config.host, () => {
   console.log(`[portail] http://${config.host}:${config.port}  (donnees : ${dataDir})`);
   console.log(`[portail] un site est « injoignable » apres ${config.staleAfterS} s sans envoi`);
