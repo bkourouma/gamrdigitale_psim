@@ -8,7 +8,7 @@ C'est le **même canal « Appel téléphonique »** que Vonage (mêmes numéros,
 
 - **Aucune voix de synthèse** : le téléphone appelé sonne, la personne décroche et entend… rien, ou la voix de la personne qui est à l'autre bout (le téléphone-passerelle). Le titre et le lieu partent par les canaux écrits ; l'appel sert à réveiller. Pour une voix lisant l'alarme, il faut un service comme Vonage ou Twilio.
 - **L'appel complète les messages, il ne les remplace pas** : « accepté par le téléphone » ne veut pas dire « décroché ». Gardez toujours un canal écrit pour les mêmes personnes.
-- Seulement pour les alarmes (ouverture, aggravation, escalade, rappels) et le message de test. Jamais pour un redémarrage, un détecteur muet ou une alerte de compte.
+- Seulement pour les alarmes (ouverture, aggravation, nouveau déclenchement, escalade, rappels ; un détecteur qui se redéclenche ne fait sonner qu'une fois par 5 minutes) et le message de test. Jamais pour un redémarrage, un détecteur muet ou une alerte de compte.
 - **Le PC du PSIM et le téléphone doivent être sur le même réseau** (Wi-Fi). Donnez au téléphone une **adresse fixe** (réservation DHCP dans le routeur), sinon l'adresse change et les appels cessent.
 - **Ce montage n'a pas encore été validé avec un vrai téléphone** : seul le côté PSIM est testé (faux téléphone local). Faites l'essai ci-dessous avant de compter dessus. Pour une installation, utilisez un téléphone **dédié**, branché en permanence.
 - Fonctionne sous Android. Sur iPhone, ce n'est pas possible (iOS interdit de lancer un appel automatiquement).

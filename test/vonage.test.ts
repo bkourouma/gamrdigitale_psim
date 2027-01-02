@@ -94,7 +94,7 @@ describe('Appel vocal Vonage, faux service local', () => {
 
   it("ne sonne que pour une alarme, son escalade et l'essai : jamais pour un redemarrage, une alerte de compte ou un journal altere", () => {
     const channel = vonageChannel(cfg, [[PHONE], []])!;
-    for (const kind of ['opened', 'escalated', 'unacked', 'reminder', 'test'] as const) assert.equal(channel.accepts!(kind), true, kind);
+    for (const kind of ['opened', 'escalated', 'retriggered', 'unacked', 'reminder', 'test'] as const) assert.equal(channel.accepts!(kind), true, kind);
     for (const kind of ['confirmed', 'silent', 'restart', 'integrity', 'security'] as const) assert.equal(channel.accepts!(kind), false, kind);
     assert.equal(channel.sendImages, undefined);
   });
