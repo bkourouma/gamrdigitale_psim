@@ -148,7 +148,9 @@ async function packChecks(db: DatabaseSync, path: string, config: Awaited<typeof
   // Le registre de qualification fait foi ; inutilisable, ou modele rejete : controle en echec.
   const q = qualify(loaded.pack, join(root, 'qualification'));
   const envLevel1 = Object.values(config.notify.recipients).reduce((n, levels) => n + (levels[0]?.length ?? 0), 0);
-  const checks = checkPack(db, loaded.pack, { gatewayAccounts: config.mqttGateways, envLevel1, unqualified: q.unqualified });
+  // Les appareils de l'application d'alerte previennent aussi : sans eux, « personne ne serait prevenu » serait faux.
+  const { countAlertDevices } = await import('../server/alertdevices.ts');
+  const checks = checkPack(db, loaded.pack, { gatewayAccounts: config.mqttGateways, envLevel1: envLevel1 + countAlertDevices(db)[1], unqualified: q.unqualified });
   if (q.blocking) checks.unshift({ id: 'pack-registry', title: 'Registre de qualification', status: 'fail', detail: q.blocking, fix: 'npm run qualify -- verify' });
   return checks;
 }

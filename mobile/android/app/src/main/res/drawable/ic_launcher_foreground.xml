@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Repère « jauge-œil » de web/favicon.svg, centré dans la zone sûre de l'icône adaptative. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="22"
+        android:translateY="22">
+        <path
+            android:fillColor="#5DA444"
+            android:pathData="M11.17,50.02A24.05,24.05 0,0 1,15.64 20.37L21.76,27.66A14.55,14.55 0,0 0,19.4 45.27Z" />
+        <path
+            android:fillColor="#FADF38"
+            android:pathData="M17.48,18.83A24.05,24.05 0,0 1,46.52 18.83L40.4,26.12A14.55,14.55 0,0 0,23.6 26.12Z" />
+        <path
+            android:fillColor="#E35235"
+            android:pathData="M48.36,20.37A24.05,24.05 0,0 1,52.83 50.02L44.6,45.27A14.55,14.55 0,0 0,42.24 27.66Z" />
+        <path
+            android:pathData="M32,38L28.58,25.25"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="4" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M23.4,38a8.6,8.6 0,1 0,17.2 0a8.6,8.6 0,1 0,-17.2 0" />
+        <path
+            android:fillColor="#244C87"
+            android:pathData="M26,35.7a2.4,2.4 0,1 0,4.8 0a2.4,2.4 0,1 0,-4.8 0" />
+    </group>
+</vector>

@@ -24,8 +24,9 @@ import { renderPlan } from './plan.js';
 import { renderWall, stopTiles } from './wall.js';
 import { renderIncidents, tickIncidents, ariaTable } from './incidents.js';
 import { renderJournal } from './journal.js';
-import { loadSystem } from './system.js';
+import { loadSystem, timeEl } from './system.js';
 import { initNotifications, loadNotifStatus } from './notifications.js';
+import { createAlertDevices } from './alertdevices.js';
 import { renderAdmin } from './equipment.js';
 import { loadActuatorsAdmin } from './commands.js';
 import { loadTuyaPanel } from './tuyaaccount.js';
@@ -132,6 +133,19 @@ const patrolsView = createPatrolsView({
   watches: watchesAdmin,
 });
 initNotifications({ loadRecipients: () => usersAdmin.loadRecipients() });
+// Appareils avec l'application d'alerte (même écran que les destinataires).
+const alertDevices = createAlertDevices({
+  api,
+  h,
+  icon,
+  toast,
+  dialogs,
+  ui,
+  timeEl,
+  getMe: () => S.me,
+  getZones: () => [...new Set([...S.devices.values()].filter((d) => d.kind === 'detector' && d.zone).map((d) => d.zone))],
+  onChanged: () => loadNotifStatus(),
+});
 const riskView = createRiskView({ api, h, toast, getMe: () => S.me, dialogs });
 const accessView = createAccessView({
   api,
@@ -297,6 +311,7 @@ function enter(view) {
     // L'état des canaux est relu à chaque entrée ; la liste des destinataires seulement si aucun formulaire n'y est
     // commencé (elle est de toute façon rechargée après chaque ajout ou modification).
     loadNotifStatus({ recipients: !hasUnsavedInput($('recipients-box')) });
+    alertDevices.load();
   } else if (view === 'cles') {
     keysAdmin.show();
   } else if (view === 'regles') {
@@ -657,6 +672,7 @@ function clearAccountTraces() {
   patrolsView.reset();
   agentsAdmin.reset();
   rulesView.reset(); // liste et brouillon de règle du compte précédent
+  alertDevices.reset(); // code d'appairage, liste et saisie
   const editor = $('device-editor');
   editor.replaceChildren();
   delete editor.dataset.for;

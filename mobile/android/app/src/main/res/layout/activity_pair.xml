@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout style="@style/ui_Page">
+
+        <Button
+            android:id="@+id/ui_back"
+            style="@style/ui_ButtonSecondary"
+            android:layout_width="wrap_content"
+            android:layout_marginTop="0dp"
+            android:text="@string/ui_back" />
+
+        <TextView
+            style="@style/ui_Title"
+            android:layout_marginTop="16dp"
+            android:text="@string/ui_pair_title" />
+
+        <TextView
+            style="@style/ui_Text"
+            android:text="@string/ui_pair_intro" />
+
+        <TextView
+            android:id="@+id/ui_pair_replace"
+            style="@style/ui_Notice"
+            android:text="@string/ui_pair_replace"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/ui_pair_link_notice"
+            style="@style/ui_Notice"
+            android:visibility="gone" />
+
+        <TextView
+            style="@style/ui_Subtitle"
+            android:layout_marginTop="20dp"
+            android:labelFor="@+id/ui_pair_address"
+            android:text="@string/ui_pair_address" />
+
+        <EditText
+            android:id="@+id/ui_pair_address"
+            style="@style/ui_Field"
+            android:hint="@string/ui_pair_address_hint"
+            android:imeOptions="actionNext"
+            android:inputType="textUri" />
+
+        <TextView
+            android:id="@+id/ui_pair_destination"
+            style="@style/ui_Text"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            style="@style/ui_Subtitle"
+            android:layout_marginTop="20dp"
+            android:labelFor="@+id/ui_pair_code"
+            android:text="@string/ui_pair_code" />
+
+        <EditText
+            android:id="@+id/ui_pair_code"
+            style="@style/ui_Field"
+            android:imeOptions="actionDone"
+            android:inputType="textCapCharacters|textNoSuggestions|textVisiblePassword"
+            android:typeface="monospace" />
+
+        <TextView
+            android:id="@+id/ui_pair_message"
+            style="@style/ui_Notice"
+            android:accessibilityLiveRegion="polite"
+            android:drawablePadding="8dp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/ui_pair_certificate"
+            style="@style/ui_ButtonSecondary"
+            android:text="@string/ui_state_cert_button"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/ui_pair_submit"
+            style="@style/ui_Button"
+            android:layout_marginTop="20dp"
+            android:text="@string/ui_pair_button" />
+    </LinearLayout>
+</ScrollView>

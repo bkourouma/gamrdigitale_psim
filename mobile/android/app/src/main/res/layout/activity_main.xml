@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout style="@style/ui_Page">
+
+        <TextView
+            style="@style/ui_Title"
+            android:text="@string/app_name" />
+
+        <LinearLayout
+            android:id="@+id/ui_alarm_banner"
+            style="@style/ui_Card"
+            android:background="@drawable/bg_ui_card_alarm"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/ui_Title"
+                android:drawablePadding="12dp"
+                android:drawableStart="@drawable/ic_state_alarm"
+                android:gravity="center_vertical"
+                android:text="@string/ui_alarm_banner"
+                android:textColor="@color/alarm_ink" />
+
+            <Button
+                android:id="@+id/ui_alarm_open"
+                style="@style/ui_Button"
+                android:text="@string/ui_alarm_open" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ui_unpaired"
+            style="@style/ui_Card"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/ui_Text"
+                android:text="@string/ui_intro" />
+
+            <Button
+                android:id="@+id/ui_pair_button"
+                style="@style/ui_Button"
+                android:text="@string/ui_pair_button" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ui_state_card"
+            style="@style/ui_Card"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ui_state_icon"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/ui_state_title"
+                style="@style/ui_Title"
+                android:accessibilityLiveRegion="polite" />
+
+            <TextView
+                android:id="@+id/ui_state_text"
+                style="@style/ui_Text" />
+
+            <Button
+                android:id="@+id/ui_state_button"
+                style="@style/ui_Button"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ui_watching"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/ui_Subtitle"
+                android:layout_marginTop="24dp"
+                android:text="@string/ui_watching_title" />
+
+            <LinearLayout
+                android:id="@+id/ui_watching_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ui_details"
+            style="@style/ui_Card"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/ui_site"
+                style="@style/ui_Text" />
+
+            <TextView
+                android:id="@+id/ui_device"
+                style="@style/ui_Text" />
+
+            <TextView
+                android:id="@+id/ui_last_contact"
+                style="@style/ui_Text" />
+
+            <TextView
+                android:id="@+id/ui_push"
+                style="@style/ui_Text"
+                android:drawablePadding="8dp"
+                android:gravity="center_vertical" />
+
+            <TextView
+                android:id="@+id/ui_ack"
+                style="@style/ui_Text"
+                android:drawablePadding="8dp"
+                android:gravity="center_vertical"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/ui_pending"
+                style="@style/ui_Text"
+                android:drawablePadding="8dp"
+                android:drawableStart="@drawable/ic_state_wait"
+                android:gravity="center_vertical"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/ui_test_sound"
+            style="@style/ui_ButtonSecondary"
+            android:text="@string/ui_test_sound" />
+
+        <TextView
+            style="@style/ui_Subtitle"
+            android:layout_marginTop="24dp"
+            android:text="@string/ui_permissions_title" />
+
+        <TextView
+            style="@style/ui_Text"
+            android:text="@string/ui_permissions_text" />
+
+        <include
+            android:id="@+id/ui_row_notifications"
+            layout="@layout/ui_permission_row" />
+
+        <include
+            android:id="@+id/ui_row_fullscreen"
+            layout="@layout/ui_permission_row" />
+
+        <include
+            android:id="@+id/ui_row_battery"
+            layout="@layout/ui_permission_row" />
+
+        <include
+            android:id="@+id/ui_row_dnd"
+            layout="@layout/ui_permission_row" />
+
+        <LinearLayout style="@style/ui_Card">
+
+            <TextView
+                style="@style/ui_Subtitle"
+                android:text="@string/ui_xiaomi_title" />
+
+            <TextView
+                style="@style/ui_Text"
+                android:text="@string/ui_xiaomi_text" />
+
+            <Button
+                android:id="@+id/ui_app_settings"
+                style="@style/ui_ButtonSecondary"
+                android:text="@string/ui_app_settings" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/ui_cert_help"
+            style="@style/ui_ButtonSecondary"
+            android:layout_marginTop="24dp"
+            android:text="@string/ui_cert_help" />
+
+        <Button
+            android:id="@+id/ui_unpair"
+            style="@style/ui_ButtonSecondary"
+            android:layout_marginTop="32dp"
+            android:text="@string/ui_unpair"
+            android:textColor="@color/alarm_ink"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

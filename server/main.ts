@@ -66,6 +66,9 @@ import { createUsersService } from './users.ts';
 import { createAgents, isVirtualDetector } from './agents.ts';
 import { createPatrols } from './patrols.ts';
 import { createWatches } from './watches.ts';
+import { createAlertDevices } from './alertdevices.ts';
+import { createAlertRelay } from './alertrelay.ts';
+import { createFcm } from './fcm.ts';
 import { createVideoService } from './video.ts';
 
 const root = resolve(import.meta.dirname, '..');
@@ -121,7 +124,12 @@ const recipients = createRecipientsService({
   available: { ...Object.fromEntries(channelSetup(notify).map((c) => [c.id, c.configured])), callmebot: false, webhook: true } as Record<'email' | 'telegram' | 'whatsapp' | 'callmebot' | 'vonage' | 'webhook', boolean>,
 });
 // Chaque envoi transmet sa portee (zone de l'alarme) : un destinataire limite a une zone ne recoit que ses alarmes.
-const channels = buildChannels(notify, recipients.effective);
+// Application d'alerte : ses destinataires sont les appareils appaires ; le moteur, cree plus bas, n'est lu qu'a l'usage.
+const fcm = notify.fcm ? createFcm(notify.fcm) : null;
+const alertDevices = createAlertDevices({ db, audit: (actor, action, ref) => engine.audit(actor, action, ref), engine: () => engine, fcm, publicUrl: notify.publicUrl, relay: (id) => alertRelay.deviceRelay(id) });
+// Relais Internet des confirmations (appareils hors du site) : releve sortante sur le portail de suivi.
+const alertRelay = createAlertRelay({ db, devices: alertDevices, audit: (actor, action, ref) => engine.audit(actor, action, ref), portal: config.portal, relayUrl: config.alertRelayUrl });
+const channels = [...buildChannels(notify, recipients.effective), alertDevices.channel];
 
 const findings = preflight({
   production: config.production,
@@ -147,6 +155,7 @@ const findings = preflight({
   ingestToken: config.ingestToken,
   heartbeatUrl: config.heartbeatUrl,
   portal: config.portal,
+  alertRelayUrl: config.alertRelayUrl,
   mqttAllowPlaintext: config.mqttAllowPlaintext,
   smtpHost: config.notify.smtp.host,
   smtpStarttls: config.notify.smtp.starttls,
@@ -369,7 +378,7 @@ notifier = createNotifier({
   publicUrl: notify.publicUrl,
   readSnapshot: (id) => snapshots?.read(id) ?? null,
   // Cles WhatsApp et Vonage comprises : jamais dans les journaux, meme si un service les renvoyait dans un message d'erreur.
-  secrets: [config.assist.apiKey, notify.smtp.password, notify.telegram.token, notify.webhookSecret, notify.whatsapp.token, notify.vonage.privateKey, notify.phoneGateway.token,...notify.recipients.callmebot.flat().map((r) => r.split(':')[1])],
+  secrets: [config.assist.apiKey, notify.smtp.password, notify.telegram.token, notify.webhookSecret, notify.whatsapp.token, notify.vonage.privateKey, notify.phoneGateway.token, notify.fcm?.privateKey ?? '', ...notify.recipients.callmebot.flat().map((r) => r.split(':')[1])],
 });
 // Actions de securite sur les comptes : inscrites au journal ET notifiees (un pirate qui enrole sa propre 2FA ne passe pas inapercu).
 const SECURITY_ACTIONS = new Set(['totp_enabled', 'totp_disabled', 'totp_reset', 'recovery_code_used', 'user_created', 'user_updated', 'user_deleted', 'password_reset']);
@@ -661,6 +670,7 @@ const app = createApp({
   agents,
   patrols,
   watches,
+  alertDevices,
   publicUrl: notify.publicUrl,
 });
 
@@ -784,6 +794,17 @@ server.listen(config.port, config.host, () => {
       : '[psim] portail de suivi : non configure (PSIM_PORTAL_URL)',
   );
   portal.start();
+  {
+    const r = alertRelay.status();
+    console.log(
+      !r.active
+        ? "[psim] relais d'alerte : non configure (portail de suivi complet requis)"
+        : r.announcedHost
+          ? `[psim] relais d'alerte : releve sur ${r.portalHost}, annonce aux appareils (${r.announcedHost})`
+          : `[psim] relais d'alerte : releve active sur ${r.portalHost}, mais non annonce aux appareils (PSIM_ALERT_RELAY_URL, ou portail https public)`,
+    );
+  }
+  alertRelay.start();
   console.log(
     config.cameraCheckS > 0
       ? `[psim] etat des cameras : test de connexion toutes les ${config.cameraCheckS} s (${cameraHealth.status().measured} camera(s) reelle(s))`
@@ -837,6 +858,7 @@ async function shutdown() {
   if (backupTimer) clearInterval(backupTimer);
   heartbeat.stop();
   portal.stop();
+  alertRelay.stop(); // avant db.close() : une reponse tardive du portail ne doit plus rien ecrire
   cameraHealth.stop();
   networkHealth.stop();
   rules.close(); // avant l'arret des flux : leur coupure ne doit plus declencher ni terminer une regle

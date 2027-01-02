@@ -406,7 +406,11 @@ export function createUsersAdmin({ api, h, toast, dialogs, getMe, onRecipientsCh
   async function loadRecipients() {
     resetIfOtherAccount();
     try {
-      renderRecipients(await api('/api/notifications/recipients'));
+      const data = await api('/api/notifications/recipients');
+      // Liste vide : les appareils de l'application d'alerte (actifs et appairés) préviennent peut-être déjà quelqu'un.
+      // Liste des appareils illisible : on garde le message le plus prudent.
+      const devices = data.recipients.length === 0 ? await api('/api/alert-devices').catch(() => []) : [];
+      renderRecipients(data, devices.some((d) => d.active && d.paired));
     } catch (err) {
       recipientsBox.replaceChildren(loadError('Liste des destinataires illisible.', err, loadRecipients));
       addForm.setUnreadable();
@@ -416,7 +420,7 @@ export function createUsersAdmin({ api, h, toast, dialogs, getMe, onRecipientsCh
   // Éditeurs de zones ouverts (par destinataire) : rouverts après un rechargement, avec les choix en cours.
   const editors = new Map();
 
-  function renderRecipients({ recipients, available }) {
+  function renderRecipients({ recipients, available }, alertDevicesReady) {
     addForm.setAvailable(available);
     if (!hasUnsavedInput(addForm.zonesEl)) addForm.refreshZones();
     const key = focusKeyIn(recipientsBox);
@@ -435,8 +439,12 @@ export function createUsersAdmin({ api, h, toast, dialogs, getMe, onRecipientsCh
           'div',
           { class: 'empty' },
           icon('megaphone'),
-          h('strong', { text: "Personne n’est encore prévenu hors de cet écran." }),
-          h('span', { text: "Ajoutez la personne d’astreinte (gardien, responsable sécurité) avec le formulaire « Ajouter un destinataire » : elle recevra chaque alarme par message, même loin du poste de garde." }),
+          h('strong', { text: alertDevicesReady ? 'Aucun destinataire par message.' : "Personne n’est encore prévenu hors de cet écran." }),
+          h('span', {
+            text: alertDevicesReady
+              ? 'Les alarmes préviennent les appareils avec l’application d’alerte, plus bas. Ajoutez un destinataire pour envoyer aussi un message.'
+              : "Ajoutez la personne d’astreinte (gardien, responsable sécurité) avec le formulaire « Ajouter un destinataire » : elle recevra chaque alarme par message, même loin du poste de garde.",
+          }),
         ),
       );
     }

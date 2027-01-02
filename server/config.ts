@@ -1,6 +1,7 @@
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fcmConfig } from './fcm.ts';
 import { TUYA_REGIONS } from './tuyaregions.ts';
 
 const env = process.env;
@@ -131,6 +132,7 @@ export function serviceUrls(notify: typeof config.notify): { name: string; url: 
     { name: 'PSIM_WHATSAPP_API', url: notify.whatsapp.apiBase },
     { name: 'PSIM_CALLMEBOT_API', url: notify.callmebot.apiBase },
     { name: 'PSIM_VONAGE_API', url: notify.vonage.apiBase },
+    ...(notify.fcm ? [{ name: 'PSIM_FCM_API', url: notify.fcm.apiBase }] : []),
   ];
 }
 
@@ -189,6 +191,8 @@ export const config = {
     key: env.PSIM_PORTAL_KEY ?? '',
     everyS: num('PSIM_PORTAL_EVERY_S', 300, 0, 86_400),
   },
+  // Adresse du relais des confirmations annoncee aux appareils d'alerte (vide = deduite du portail, voir alertrelay.ts).
+  alertRelayUrl: (env.PSIM_ALERT_RELAY_URL ?? '').trim(),
   // Periode aveugle (PSIM arrete) a partir de laquelle on previent par notification, en secondes.
   gapNotifyS: num('PSIM_GAP_NOTIFY_S', 60),
   logFile: env.PSIM_LOG_FILE === undefined ? production : env.PSIM_LOG_FILE === '1',
@@ -305,6 +309,8 @@ export const config = {
     vonage: vonageConfig(),
     // Telephone Android du site comme passerelle d'appel (a la place de Vonage) : adresse sur le reseau local et secret partage.
     phoneGateway: phoneGatewayConfig(),
+    // Application d'alerte hors du site : envoi par Firebase (facultatif, null = non configure). Voir fcm.ts.
+    fcm: fcmConfig(),
     webhookSecret: process.env.PSIM_WEBHOOK_SECRET ?? '',
     recipients: {
       email: [list('PSIM_NOTIFY_EMAIL_L1'), list('PSIM_NOTIFY_EMAIL_L2')],
