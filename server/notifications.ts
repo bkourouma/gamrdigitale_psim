@@ -361,7 +361,15 @@ export interface VonageConfig {
 }
 
 /** Messages qui font sonner un telephone : les alarmes et leur escalade, et l'essai. Le reste part par les autres canaux. */
-const VONAGE_KINDS: Kind[] = ['opened', 'escalated', 'unacked', 'reminder', 'test'];
+const VONAGE_KINDS: Kind[] = ['opened', 'escalated', 'retriggered', 'unacked', 'reminder', 'test'];
+
+/**
+ * Un nouveau declenchement refait sonner, mais un detecteur qui « bat » ne doit pas enchainer les appels (le moteur le laisse
+ * relancer toutes les PSIM_RETRIGGER_S, 60 s) : pas d'appel si le meme incident en a deja provoque un a ce niveau depuis
+ * moins d'une minute, ou s'il a deja sonne pour un nouveau declenchement depuis moins de 5 minutes. Les messages ecrits partent.
+ */
+const CALL_QUIET_MS = 60_000;
+const CALL_RETRIGGER_GAP_MS = 300_000;
 
 /** Jeton d'acces Vonage : JWT RS256 signe avec la cle privee de l'application, valable 5 minutes. */
 export function vonageToken(cfg: Pick<VonageConfig, 'applicationId' | 'privateKey'>, nowMs = Date.now()): string {
@@ -717,19 +725,30 @@ export function createNotifier(deps: NotifierDeps) {
    * Portee effective a un niveau : celle du message, sauf si personne n'y est (tous limites a d'autres zones) ; alors TOUS
    * les destinataires du niveau. Une alarme notifie toujours : mieux vaut prevenir le gardien d'une autre zone que personne
    * (signale a l'avance par status() : uncoveredZones, generalFallback).
-   * Un canal qui n'envoie pas ce type de message (`accepts`) ne couvre personne : sinon un numero d'appel dans la zone
+   * Un canal qui n'envoie pas ce message (voir sends) ne couvre personne : sinon un numero d'appel dans la zone
    * supprimerait le repli d'un detecteur muet alors qu'il ne sonnerait pas.
    */
-  const effectiveScope = (level: Level, scope: Scope, kind?: Kind): Scope | undefined =>
-    channels.some((c) => (!kind || !c.accepts || c.accepts(kind)) && c.recipients(level, scope, kind).length > 0) ? scope : undefined;
+  const effectiveScope = (level: Level, scope: Scope, message?: Message): Scope | undefined =>
+    channels.some((c) => (!message || sends(c, message, level)) && c.recipients(level, scope, message?.kind).length > 0) ? scope : undefined;
+
+  /** Ce canal envoie-t-il ce message a ce niveau ? Type accepte, et pas d'appel trop rapproche sur un nouveau declenchement. */
+  function sends(channel: Channel, message: Message, level: Level): boolean {
+    if (channel.accepts && !channel.accepts(message.kind)) return false;
+    if (channel.id !== 'vonage' || message.kind !== 'retriggered') return true;
+    // Un appel en echec n'a fait sonner personne : il ne retient pas le suivant.
+    const recent = db
+      .prepare("SELECT 1 FROM notification_log WHERE incident_id = ? AND channel = 'vonage' AND level = ? AND status <> 'failed' AND (created_at > ? OR (kind = 'retriggered' AND created_at > ?)) LIMIT 1")
+      .get(message.incidentId, level, now() - CALL_QUIET_MS, now() - CALL_RETRIGGER_GAP_MS);
+    return !recent;
+  }
 
   async function dispatch(message: Message, levels: Level[]): Promise<void> {
     const jobs: Promise<unknown>[] = [];
     const scope = scopeOf(message);
-    const scopes = new Map(levels.map((level) => [level, effectiveScope(level, scope, message.kind)]));
+    const scopes = new Map(levels.map((level) => [level, effectiveScope(level, scope, message)]));
     for (const channel of channels) {
-      if (channel.accepts && !channel.accepts(message.kind)) continue;
       for (const level of levels) {
+        if (!sends(channel, message, level)) continue;
         for (const recipient of channel.recipients(level, scopes.get(level), message.kind)) jobs.push(deliver(channel, recipient, message, level));
       }
     }
@@ -809,7 +828,7 @@ export function createNotifier(deps: NotifierDeps) {
     if (images.length === 0) return;
     const message = incidentMessage(incident, kind);
     const jobs: Promise<unknown>[] = [];
-    const scope = effectiveScope(1, scopeOf(message), kind); // les memes destinataires que le texte
+    const scope = effectiveScope(1, scopeOf(message), message); // les memes destinataires que le texte
     for (const channel of channels) {
       if (!channel.sendImages) continue;
       for (const recipient of channel.recipients(1, scope, kind)) {

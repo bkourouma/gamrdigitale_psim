@@ -168,6 +168,59 @@ describe('notifications : repli quand la zone n\'est couverte que par un canal q
   });
 });
 
+describe('notifications : appel sur nouveau declenchement', () => {
+  function setupCall() {
+    const appel = fakeChannel('vonage', ['+2250700000000'], []);
+    appel.accepts = (kind) => kind === 'opened' || kind === 'retriggered';
+    const mail = fakeChannel('mail', ['gardien@exemple.fr'], []);
+    const t = setup({ channels: [appel, mail] });
+    t.send('D-06', 'alarm');
+    const notify = (kind: 'opened' | 'retriggered') => t.notifier.notifyIncident(t.incident('D-06'), kind);
+    return { appel, mail, t, notify };
+  }
+
+  it('sonne, puis pas plus d\'une fois par 5 minutes pour un detecteur qui se redeclenche ; les ecrits partent toujours', async () => {
+    const { appel, mail, t, notify } = setupCall();
+    await notify('opened');
+    for (let i = 0; i < 5; i++) {
+      t.advance(60); // 60 a 300 s : le moteur relance toutes les 60 s
+      await notify('retriggered');
+    }
+    assert.equal(appel.sent.length, 2, 'ouverture, puis un seul nouveau declenchement');
+    assert.equal(mail.sent.length, 6);
+    t.advance(60); // 300 s apres l'appel du premier nouveau declenchement
+    await notify('retriggered');
+    assert.equal(appel.sent.length, 3);
+  });
+
+  it('pas de second appel moins d\'une minute apres le precedent', async () => {
+    const { appel, t, notify } = setupCall();
+    await notify('opened');
+    t.advance(59);
+    await notify('retriggered');
+    assert.equal(appel.sent.length, 1);
+  });
+
+  it('un appel en echec ne retient pas le suivant', async () => {
+    const { appel, t, notify } = setupCall();
+    appel.failures.set('+2250700000000', 3); // les 3 tentatives de l'ouverture
+    await notify('opened');
+    t.advance(10);
+    await notify('retriggered');
+    assert.equal(appel.sent.length, 1);
+  });
+
+  it("un appel retenu ne couvre pas la zone : l'ecrit limite a une autre zone est prevenu par repli", async () => {
+    const { appel, mail, t, notify } = setupCall();
+    mail.recipients = (level, scope) => (level === 1 && !scope ? ['gardien@exemple.fr'] : []);
+    await notify('opened');
+    t.advance(30);
+    await notify('retriggered');
+    assert.equal(appel.sent.length, 1);
+    assert.equal(mail.sent.length, 1);
+  });
+});
+
 describe('notifications : escalade', () => {
   it('previent le niveau 2 quand personne n\'acquitte, une seule fois', async () => {
     const t = setup();
