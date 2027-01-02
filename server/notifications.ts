@@ -717,8 +717,11 @@ export function createNotifier(deps: NotifierDeps) {
    * Portee effective a un niveau : celle du message, sauf si personne n'y est (tous limites a d'autres zones) ; alors TOUS
    * les destinataires du niveau. Une alarme notifie toujours : mieux vaut prevenir le gardien d'une autre zone que personne
    * (signale a l'avance par status() : uncoveredZones, generalFallback).
+   * Un canal qui n'envoie pas ce type de message (`accepts`) ne couvre personne : sinon un numero d'appel dans la zone
+   * supprimerait le repli d'un detecteur muet alors qu'il ne sonnerait pas.
    */
-  const effectiveScope = (level: Level, scope: Scope, kind?: Kind): Scope | undefined => (channels.some((c) => c.recipients(level, scope, kind).length > 0) ? scope : undefined);
+  const effectiveScope = (level: Level, scope: Scope, kind?: Kind): Scope | undefined =>
+    channels.some((c) => (!kind || !c.accepts || c.accepts(kind)) && c.recipients(level, scope, kind).length > 0) ? scope : undefined;
 
   async function dispatch(message: Message, levels: Level[]): Promise<void> {
     const jobs: Promise<unknown>[] = [];

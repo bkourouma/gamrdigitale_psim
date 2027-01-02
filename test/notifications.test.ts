@@ -131,6 +131,43 @@ describe('notifications : ouverture d\'un incident', () => {
   });
 });
 
+describe('notifications : repli quand la zone n\'est couverte que par un canal qui n\'envoie pas ce message', () => {
+  // Un appel vocal ne sonne que pour une alarme : son destinataire ne « couvre » pas la zone pour les autres messages.
+  function setupAppel() {
+    const limite = (id: string, to: string, zones: string[]) => {
+      const ch = fakeChannel(id, [to], []);
+      ch.recipients = (level, scope) => (level === 1 && (!scope || zones.includes(scope.zone ?? '*')) ? [to] : []);
+      return ch;
+    };
+    const appel = limite('appel', '+2250700000000', ['Bureaux', '*']); // sa zone, et les messages generaux
+    appel.accepts = (kind) => kind === 'opened';
+    const mail = limite('mail', 'gardien@exemple.fr', ['Atelier']);
+    return { appel, mail, t: setup({ channels: [appel, mail] }) };
+  }
+
+  it('detecteur muet : le destinataire limite a une autre zone est prevenu par repli', async () => {
+    const { appel, mail, t } = setupAppel();
+    await t.notifier.notifySilent(t.engine.getDevice('D-02')!); // zone Bureaux
+    assert.equal(appel.sent.length, 0);
+    assert.deepEqual(mail.sent.map((s) => s.to), ['gardien@exemple.fr']);
+  });
+
+  it('message general (redemarrage) : meme repli', async () => {
+    const { appel, mail, t } = setupAppel();
+    await t.notifier.notifyRestart({ from: T0 - 60 * S, to: T0, durationMs: 60 * S, clean: false }, 0);
+    assert.equal(appel.sent.length, 0);
+    assert.equal(mail.sent.length, 1);
+  });
+
+  it("alarme : l'appel couvre la zone, pas de repli", async () => {
+    const { appel, mail, t } = setupAppel();
+    t.send('D-02', 'alarm');
+    await t.notifier.notifyIncident(t.incident('D-02'), 'opened');
+    assert.equal(appel.sent.length, 1);
+    assert.equal(mail.sent.length, 0);
+  });
+});
+
 describe('notifications : escalade', () => {
   it('previent le niveau 2 quand personne n\'acquitte, une seule fois', async () => {
     const t = setup();
